@@ -56,7 +56,7 @@ digest() {
 # here: two copies of a version number is how a "reproducible" build stops being
 # one without anybody editing the build.
 pinned_go="$(sed -n 's/^FROM golang:\([0-9.]*\)-alpine@sha256:.*/\1/p' deploy/Dockerfile | head -1)"
-local_go="$(go env GOVERSION)"   # e.g. go1.26.5
+local_go="$(go env GOVERSION)"   # e.g. go1.26.11
 local_go="${local_go#go}"
 
 out="bin/dee-relay-linux-$arch"

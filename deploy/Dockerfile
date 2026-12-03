@@ -7,7 +7,7 @@
 # package manager, and no writable layer — which is the container half of the
 # claim the no-durable-state audit makes about the binary.
 
-# Both stages are pinned by digest. A tag is mutable — golang:1.26.5-alpine is
+# Both stages are pinned by digest. A tag is mutable — golang:1.26.11-alpine is
 # rebuilt whenever Alpine moves — so a tag pin makes the build repeatable but not
 # reproducible, and the SHA-256 published in FINGERPRINTS.md would drift out from
 # under it. The tag is kept beside the digest for legibility; the digest is what
@@ -18,7 +18,7 @@
 # work. `deploy/base-pins.sh` reports when a tag has moved past its pin: a digest
 # pin freezes the base's CA bundle too, and the mesh syncer needs current roots
 # to reach an HTTPS peer, so these are reviewed deliberately, not set and left.
-FROM golang:1.26.5-alpine@sha256:0178a641fbb4858c5f1b48e34bdaabe0350a330a1b1149aabd498d0699ff5fb2 AS build
+FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
 
 # GOTOOLCHAIN=local, because the default (auto) would defeat both claims this
