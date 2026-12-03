@@ -402,8 +402,13 @@ else
         else
             fail "the deechat log namespace has Storage=${storage:-unset}; boot and mesh lines will persist to /var/log/journal"
         fi
+        # systemd creates the namespace's directory under /var/log/journal at
+        # every boot even with Storage=volatile, so an empty one is expected.
+        # What matters is a journal file inside it.
         for d in /var/log/journal/*deechat*; do
-            [ -e "$d" ] && fail "$d exists — this namespace has written to disk at some point; remove it once Storage=volatile is in place"
+            [ -d "$d" ] || continue
+            found="$(find "$d" -type f -name '*.journal*' 2>/dev/null | head -n 1)"
+            [ -n "$found" ] && fail "$d holds journal files — this namespace has written to disk at some point; remove them once Storage=volatile is in place"
         done
     else
         warn "LogNamespace=${log_ns:-unset}; without the deechat namespace the relay's log lines land in the host journal on disk"
@@ -727,14 +732,17 @@ EOF
         esac
 
         # Delivery: the recipient's device ack is what deletes the queued
-        # message. This is the drain the whole design rests on.
+        # message. This is the drain the whole design rests on. The ack carries
+        # the queue capability, as the app's does: an ack is a write into the
+        # acked message's queue, and without the proof the node answers 403.
         ack_body=$(cat <<EOF
 {"id":"$canary_id-ack","messageId":"$canary_id","sender":"$canary_queue","recipient":"$canary_queue",
  "type":"recipient_device_received_ack","expiresAt":"$canary_expiry","senderTag":"$canary_tag"}
 EOF
 )
         ack_code="$(printf '%s' "$ack_body" | relay_curl -sS -o /dev/null -w '%{http_code}' --max-time 15 \
-            -X POST -H 'Content-Type: application/json' --data-binary @- "$probe_url/acks" 2>/dev/null)"
+            -X POST -H "$capability_header: $canary_secret" -H 'Content-Type: application/json' \
+            --data-binary @- "$probe_url/acks" 2>/dev/null)"
         case "$ack_code" in
             200|202) pass "the delivery ack was accepted" ;;
             *) fail "POST $probe_url/acks returned $ack_code — a delivered message would never leave the queue" ;;
