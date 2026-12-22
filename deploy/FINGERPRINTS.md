@@ -31,8 +31,8 @@ release: v0.1.0 (candidate — no tag cut, nothing published)
 source-commit: none published yet
 binary-sha256 linux/amd64 pending
 binary-sha256 linux/arm64 pending
-binary-sha256-candidate linux/amd64 c4f461bdb39c3695eb5dc842d5f3e7fc86a12b7fb61f46f50d0be8f246dc6c7d
-binary-sha256-candidate linux/arm64 367008e29607296d6db0f030810dd7e7ce392d143355cd71bfe226e48bfe29d7
+binary-sha256-candidate linux/amd64 cb6da613b5e365bf316b1d1bb715be703dca97e8a34037eb92b1c7e23da3c0db
+binary-sha256-candidate linux/arm64 7e3ea79bcbcb14718893307a83a7fc896e070def72b3d7028327c56b8c18f857
 image-digest pending
 ```
 
@@ -43,11 +43,11 @@ a container build produces one.
 
 ### Candidate is not published, and the difference is the whole point
 
-The two `binary-sha256-candidate` lines were produced on 2026-12-03 from the
+The two `binary-sha256-candidate` lines were produced on 2026-12-22 from the
 source in the commit that records them, after the toolchain pin moved to
-go1.26.11 for its `net/http` and `crypto/x509` security fixes. They were built
-by the **pinned toolchain** (go1.26.11, fetched with
-`go install golang.org/dl/go1.26.11`) cross-compiling on macOS with the flags in
+go1.26.12 for its `net/http` security fixes. They were built
+by the **pinned toolchain** (go1.26.12, fetched with
+`go install golang.org/dl/go1.26.12`) cross-compiling on macOS with the flags in
 `deploy/build.sh` — twice per architecture, identical bytes both times. What that
 establishes is real but narrow: the source is deterministic under the pinned
 compiler.
@@ -113,7 +113,7 @@ lands on the source only once the digest it names is confirmed.
   `deploy/Dockerfile` and `deploy/build.sh` stay identical, because two build
   paths that drift apart quietly stop being one reproducible build.
 - Both `FROM` lines in `deploy/Dockerfile` are **digest-pinned**. A tag is
-  mutable — `golang:1.26.11-alpine` is rebuilt whenever Alpine moves — so a tag
+  mutable — `golang:1.26.12-alpine` is rebuilt whenever Alpine moves — so a tag
   pin gives a repeatable build, not a reproducible one.
 - `GOTOOLCHAIN=local` in the build stage. With the default (`auto`), a `go.mod`
   requiring a newer Go than the builder ships makes the toolchain download
@@ -122,7 +122,7 @@ lands on the source only once the digest it names is confirmed.
 - The module has **no third-party dependencies** (stdlib only, enforced by
   `internal/audit`), so there is no dependency tree to pin and nothing is
   fetched.
-- The toolchain pin is **go1.26.11**. `go.mod` says `go 1.22`, which is a language
+- The toolchain pin is **go1.26.12**. `go.mod` says `go 1.22`, which is a language
   floor, not the build version. The pin is also a security decision: the node is
   almost entirely `net/http`, so a builder on an end-of-life Go freezes the
   relay's TLS and HTTP stack at that release's patch level.
