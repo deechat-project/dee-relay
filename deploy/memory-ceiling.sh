@@ -91,11 +91,12 @@ max_prekey_buckets="$(cap DEE_NODE_MAX_PREKEY_BUCKETS 5000)"
 
 # Envelope fields, map overhead, and the recipientTag beside the payload. The
 # 2048 also absorbs queue.Store's per-record bookkeeping: the replication cursor
-# (messageSeq/ackSeq), the write-authorization binding (messageTags) and the two
-# deletion indexes /profile/purge runs on (messagesByPurge, acksByMessage).
-# Each is at most one map entry per record, roughly 50 bytes including the key
-# header, sharing the id's bytes rather than copying them — together well inside
-# this figure. All of them are kept in lock-step with the record maps by the
+# (messageSeq/ackSeq), the write-authorization binding (messageTags), the two
+# deletion indexes /profile/purge runs on (messagesByPurge, acksByMessage) and
+# the one POST /queue/waiting answers from (messagesByTag). Each is at most one
+# map entry per record, sharing the id's bytes rather than copying them: roughly
+# 50 bytes for the flat ones, and up to 200 for an index whose set holds that one
+# record alone — together well inside this figure. All of them are kept in lock-step with the record maps by the
 # same four add/delete helpers (there is a test for the leak, because a leak
 # here would be unbounded state this ceiling is not sized for).
 readonly MESSAGE_OVERHEAD=2048
@@ -141,6 +142,11 @@ readonly PREKEY_BYTES=512
 # above. A transfer declaring more indices than this is refused outright, which
 # is what makes the term countable at all.
 readonly CHUNK_INDEX_BITS=8192
+# Check keys, from checkkey.MaxKeys: two hashes, a queue tag, three timestamps
+# and the queue's entry in the second map. Not an env var; if that constant
+# moves, this line moves with it.
+readonly CHECK_KEYS=5000
+readonly CHECK_KEY_BYTES=1024
 
 messages_bytes=$((max_messages * (max_payload + MESSAGE_OVERHEAD)))
 acks_bytes=$((max_acks * ACK_BYTES))
@@ -152,8 +158,9 @@ admission_bytes=$(((NONCE_ENTRIES * NONCE_BYTES) + (SESSION_ENTRIES * SESSION_BY
 attachment_bytes=$((relay_sessions * relay_window * max_chunk))
 replay_bytes=$((relay_sessions * CHUNK_INDEX_BITS / 8))
 prekey_bytes=$((max_prekey_buckets * PREKEY_ENTRIES_PER_BUCKET * PREKEY_BYTES))
+check_key_bytes=$((CHECK_KEYS * CHECK_KEY_BYTES))
 
-live_bytes=$((messages_bytes + acks_bytes + purges_bytes + presence_bytes + admission_bytes + attachment_bytes + replay_bytes + prekey_bytes))
+live_bytes=$((messages_bytes + acks_bytes + purges_bytes + presence_bytes + admission_bytes + attachment_bytes + replay_bytes + prekey_bytes + check_key_bytes))
 ceiling_bytes=$(( (live_bytes * HEADROOM_NUM / HEADROOM_DEN) + (BASELINE_MIB * MIB) ))
 
 # Round up to whole MiB.
@@ -173,6 +180,7 @@ Derived from $env_file
   attachments  $(mib $attachment_bytes)	($relay_sessions sessions x $relay_window chunks x $max_chunk B)
   replay sets  $(mib $replay_bytes)	($relay_sessions sessions x $CHUNK_INDEX_BITS chunk indices / 8, not configurable)
   prekeys      $(mib $prekey_bytes)	($max_prekey_buckets pools x $PREKEY_ENTRIES_PER_BUCKET x $PREKEY_BYTES B)
+  check keys   $(mib $check_key_bytes)	($CHECK_KEYS x $CHECK_KEY_BYTES B, not configurable)
   ------------------------------------------------------------
   live set     $(mib $live_bytes)
   + ${HEADROOM_NUM}/${HEADROOM_DEN} GC headroom, + ${BASELINE_MIB} MiB runtime baseline
@@ -184,15 +192,17 @@ Put these in the unit and the env file:
   GOMEMLIMIT=${soft_mib}MiB
 
 Every store a caller can grow is counted above, and none of them grows past the
-cap counted here. All but one answer a full store by refusing the new entry: a
+cap counted here. All but two answer a full store by refusing the new entry: a
 pool refused at DEE_NODE_MAX_PREKEY_BUCKETS, like a queue refused at
 DEE_NODE_MAX_MESSAGES, is back-pressure the client retries against. A transfer
 sliced past CHUNK_INDEX_BITS is the one refusal a client cannot retry into — it
 has to send larger chunks — which is the price of the replay sets line being a
-number. The exception is the presence heartbeat table, which at capacity takes
+number. One exception is the presence heartbeat table, which at capacity takes
 the slot from the lease with the weakest claim on it rather than refusing the
 newcomer: a presence record outlives its own five-minute online window by a day,
 so refusing there meant one burst could lock new identities out for that day.
+The other is the check key table, which drops the key unused for longest: a key
+lasts up to 30 days, and losing one costs its owner a dot rather than a message.
 
 What is not listed at all is sized by the operator's own configuration rather
 than by traffic — the peer table and its replication cursors (one entry per

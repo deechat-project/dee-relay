@@ -13,6 +13,7 @@ import (
 
 	"deechat/chat-node/internal/admission"
 	"deechat/chat-node/internal/attachment"
+	"deechat/chat-node/internal/checkkey"
 	"deechat/chat-node/internal/config"
 	"deechat/chat-node/internal/model"
 	"deechat/chat-node/internal/peer"
@@ -30,6 +31,7 @@ type Server struct {
 	prekeys     *prekey.Store
 	admissions  *admission.Store
 	sessions    *admission.Sessions
+	checkKeys   *checkkey.Store
 	startedAt   time.Time
 	mux         *http.ServeMux
 	meshMux     *http.ServeMux
@@ -52,6 +54,7 @@ func NewServer(cfg config.Config, store *queue.Store, pool *peer.Pool, presenceS
 		// credential file has to be: the free self-hosted path.
 		admissions: admission.NewStore(),
 		sessions:   admission.NewSessions(time.Now),
+		checkKeys:  checkkey.NewStore(checkkey.MaxKeys, time.Now),
 		startedAt:  time.Now().UTC(),
 		mux:        http.NewServeMux(),
 		meshMux:    http.NewServeMux(),
@@ -101,6 +104,14 @@ func (s *Server) WithAdmissions(credentials *admission.Store) *Server {
 	return s
 }
 
+// WithCheckKeys shares the check key table with main, which prunes it.
+func (s *Server) WithCheckKeys(keys *checkkey.Store) *Server {
+	if keys != nil {
+		s.checkKeys = keys
+	}
+	return s
+}
+
 // Handler serves the public listener. It has no mesh route on it, at all, in any
 // configuration — see routes.
 func (s *Server) Handler() http.Handler {
@@ -136,6 +147,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /presence/query", s.handlePresenceQuery)
 	s.mux.HandleFunc("POST /presence/revoke", s.handlePresenceRevoke)
 	s.mux.HandleFunc("POST /profile/purge", s.handleProfilePurge)
+	s.mux.HandleFunc("POST /queue/waiting/register", s.handleRegisterCheckKey)
+	s.mux.HandleFunc("POST /queue/waiting", s.handleQueueWaiting)
+	s.mux.HandleFunc("POST /queue/waiting/revoke", s.handleRevokeCheckKey)
 	s.mux.HandleFunc("POST /prekeys", s.handlePublishPrekeys)
 	s.mux.HandleFunc("GET /prekeys/claim", s.handleClaimPrekey)
 	s.mux.HandleFunc("GET /prekeys/status", s.handlePrekeyStatus)
@@ -356,7 +370,8 @@ func (s *Server) handlePresenceQuery(w http.ResponseWriter, r *http.Request) {
 // is two index lookups — the owner's message ids under its tombstone hash, then
 // each message's ack ids — rather than the walk of both record maps under s.mu
 // that it used to be. The presence half is a walk of a table capped at 5000
-// records, which pruneLocked already performs on every presence call.
+// records, which pruneLocked already performs on every presence call, and the
+// check key half is one walk of a table with the same cap.
 func (s *Server) handlePresenceRevoke(w http.ResponseWriter, r *http.Request) {
 	var value model.PresenceRevoke
 	if err := decodeJSON(r, &value); err != nil || value.OwnerHash == "" {
@@ -374,6 +389,7 @@ func (s *Server) handleProfilePurge(w http.ResponseWriter, r *http.Request) {
 	}
 	messages, acks := s.store.PurgeOwner(value.PurgeHash)
 	presenceRemoved := s.presence.Revoke(value.PurgeHash)
+	s.checkKeys.RevokeOwner(value.PurgeHash)
 	writeJSON(w, http.StatusOK, map[string]any{"messages": messages, "acks": acks, "presence": presenceRemoved})
 }
 

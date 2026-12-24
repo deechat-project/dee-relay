@@ -176,6 +176,17 @@ type Store struct {
 	// acksByMessage lets hasTerminalAckLocked stop scanning for.
 	messagesByPurge map[string]map[string]struct{}
 	acksByMessage   map[string]map[string]struct{}
+	// messagesByTag is the ids queued under each recipient tag that its owner has
+	// not been handed yet, and what HasWaiting answers from: a check key may ask
+	// every few seconds, so the alternative is the same walk under the lock the
+	// two above exist to avoid. Same bound, same helpers, and an untagged envelope
+	// is not indexed.
+	//
+	// Handed, not acknowledged, because an app keeps silent on purpose: no receipt
+	// goes to somebody it has blocked, or to a stranger. Their messages stay here
+	// until they expire, and would otherwise be reported to a person who has seen
+	// them, or let the blocked one light up another person's screen.
+	messagesByTag map[string]map[string]struct{}
 	// epoch changes on every start. The queues are RAM-only, so a restart empties
 	// them; a peer that kept a cursor across our restart would page from a
 	// high-water mark that no longer exists and never see the records it lost.
@@ -236,6 +247,7 @@ func NewStore(cfg StoreConfig) *Store {
 		messageTags:       make(map[string]tagBinding),
 		messagesByPurge:   make(map[string]map[string]struct{}),
 		acksByMessage:     make(map[string]map[string]struct{}),
+		messagesByTag:     make(map[string]map[string]struct{}),
 		epoch:             newEpoch(),
 	}
 }
@@ -308,7 +320,7 @@ func (s *Store) AddMessageWithGrant(envelope model.MessageEnvelope, nodeID strin
 	if _, exists := s.messages[envelope.ID]; exists {
 		return s.nodeReceivedAck(envelope, nodeID, now), ErrDuplicate
 	}
-	if purgeHash := envelope.Metadata["purgeHash"]; purgeHash != "" {
+	if purgeHash := envelope.Metadata[purgeHashKey]; purgeHash != "" {
 		if purge, exists := s.purges[purgeHash]; exists && purge.ExpiresAt.After(now) {
 			return model.AckRecord{}, ErrDuplicate
 		}
@@ -366,16 +378,71 @@ func (s *Store) MessagesForRecipient(recipient string, limit int, auth Auth) []m
 			continue
 		}
 		if envelope.Recipient == recipient && auth.permits(envelope.RecipientTag) {
-			messages = append(messages, envelope)
+			messages = append(messages, withoutPurgeHash(envelope))
 		}
 	}
 	sort.Slice(messages, func(i, j int) bool {
 		return messages[i].CreatedAt.Before(messages[j].CreatedAt)
 	})
 	if len(messages) > limit {
-		return messages[:limit]
+		messages = messages[:limit]
+	}
+	if !auth.trusted {
+		// Its owner has them now, acknowledged or not. See messagesByTag.
+		for _, envelope := range messages {
+			indexRemoveLocked(s.messagesByTag, envelope.RecipientTag, envelope.ID)
+		}
 	}
 	return messages
+}
+
+// HasWaiting reports whether any live envelope is queued under a recipient tag
+// that its owner has not fetched.
+//
+// One bit, and only about envelopes: a receipt waiting for the queue's owner is
+// not something to come back for, and an expired envelope is already gone as far
+// as a fetch is concerned. It reads the index rather than walking the queue, and
+// deletes nothing, because the caller proved no more than that it may ask.
+func (s *Store) HasWaiting(recipientTag string, now time.Time) bool {
+	if recipientTag == "" {
+		return false
+	}
+	now = now.UTC()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for id := range s.messagesByTag[recipientTag] {
+		if s.messages[id].ExpiresAt.After(now) {
+			return true
+		}
+	}
+	return false
+}
+
+// purgeHashKey is the envelope metadata a sender stamps so that it can later
+// delete everything it left here (POST /profile/purge).
+const purgeHashKey = "purgeHash"
+
+// withoutPurgeHash is an envelope as its recipient may see it.
+//
+// The purge route proves nothing beyond the hash itself, so a recipient handed
+// one could delete every message its sender has waiting, to anybody. It is the
+// sender's secret and the relay's index key, and no recipient has a use for it.
+//
+// The metadata is copied, never edited: the stored map is what the purge index
+// is kept in step with, and a pool member that replicates the envelope needs the
+// hash to honour a purge (see SnapshotSince).
+func withoutPurgeHash(envelope model.MessageEnvelope) model.MessageEnvelope {
+	if _, stamped := envelope.Metadata[purgeHashKey]; !stamped {
+		return envelope
+	}
+	visible := make(map[string]string, len(envelope.Metadata))
+	for key, value := range envelope.Metadata {
+		if key != purgeHashKey {
+			visible[key] = value
+		}
+	}
+	envelope.Metadata = visible
+	return envelope
 }
 
 // AddAck records an ack with no credential attached and no ownership check: the
@@ -451,6 +518,17 @@ func (s *Store) AddAckWithGrant(ack model.AckRecord, nodeID string, grant Grant,
 	}
 
 	if _, exists := s.acks[ack.ID]; exists {
+		// The message can still be here. A receipt may arrive before the copy it
+		// ends up acknowledging — the recipient had the message by another road
+		// first — and the recipient then answers that copy with the ack it already
+		// made. That is a duplicate, and used to return before it deleted anything,
+		// so the message was fetched and acked again until it expired.
+		//
+		// Ownership of the named message was proved above, so this deletes nothing
+		// a new ack could not.
+		if deletesQueuedMessage(ack.Type) {
+			s.deleteMessageLocked(ack.MessageID)
+		}
 		return ErrDuplicate
 	}
 	if err := s.addExternalAckLocked(ack, now); err != nil {
@@ -834,7 +912,7 @@ func (s *Store) importMessageLocked(envelope model.MessageEnvelope, now time.Tim
 	if _, exists := s.messages[envelope.ID]; exists {
 		return ErrDuplicate
 	}
-	if purgeHash := envelope.Metadata["purgeHash"]; purgeHash != "" {
+	if purgeHash := envelope.Metadata[purgeHashKey]; purgeHash != "" {
 		if purge, exists := s.purges[purgeHash]; exists && purge.ExpiresAt.After(now) {
 			return ErrDuplicate
 		}
@@ -985,7 +1063,8 @@ func (s *Store) addMessageLocked(envelope model.MessageEnvelope, credential uint
 	s.seq++
 	s.messageSeq[envelope.ID] = s.seq
 	s.bindMessageTagLocked(envelope.ID, envelope.RecipientTag)
-	indexAddLocked(s.messagesByPurge, envelope.Metadata["purgeHash"], envelope.ID)
+	indexAddLocked(s.messagesByPurge, envelope.Metadata[purgeHashKey], envelope.ID)
+	indexAddLocked(s.messagesByTag, envelope.RecipientTag, envelope.ID)
 }
 
 // deleteMessageLocked is the single deletion point for the message map; it keeps
@@ -1004,7 +1083,8 @@ func (s *Store) deleteMessageLocked(id string) {
 	delete(s.messages, id)
 	delete(s.messageSeq, id)
 	s.releaseMessageTagLocked(id)
-	indexRemoveLocked(s.messagesByPurge, envelope.Metadata["purgeHash"], id)
+	indexRemoveLocked(s.messagesByPurge, envelope.Metadata[purgeHashKey], id)
+	indexRemoveLocked(s.messagesByTag, envelope.RecipientTag, id)
 	key := pairKey(envelope.Sender, envelope.Recipient)
 	if s.pairCounts[key] <= 1 {
 		delete(s.pairCounts, key)

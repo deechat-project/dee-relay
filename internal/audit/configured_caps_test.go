@@ -34,6 +34,7 @@ var storePackages = map[string]bool{
 	"admission":  true,
 	"peer":       true,
 	"mesh":       true,
+	"checkkey":   true,
 }
 
 // notSizedFromConfig are the constructions that legitimately take no cap from
@@ -46,6 +47,8 @@ var notSizedFromConfig = map[string]string{
 		"counts them as not configurable; changing that means changing all three",
 	"admission.NewStore": "sized by the credential file it is asked to load, which is " +
 		"the configured part; the constructor takes nothing",
+	"checkkey.NewStore": "sized by checkkey.MaxKeys, a constant that NewServer uses too " +
+		"and that deploy/memory-ceiling.sh counts as not configurable",
 }
 
 func TestEveryStoreTheBinaryBuildsIsSizedFromConfig(t *testing.T) {

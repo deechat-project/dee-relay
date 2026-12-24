@@ -24,11 +24,54 @@ import (
 // line of code either way, which is why it is guarded here rather than written
 // down somewhere and trusted.
 
-// admissionAttributionPackages are the two packages that count. Both are handed
-// a per-boot integer and neither may learn anything else about a circle.
+// admissionAttributionPackages are the two packages that count, and the one that
+// holds queue tags for a month. The first two are handed a per-boot integer and
+// may learn nothing else about a circle. The third is handed nothing about it.
 var admissionAttributionPackages = []string{
 	filepath.Join("internal", "queue"),
 	filepath.Join("internal", "attachment"),
+	filepath.Join("internal", "checkkey"),
+}
+
+// TestTheCheckKeyTableCannotSayWhichCircle. A check key ends with the code it was
+// registered under, and the obvious way to build that is to keep the credential's
+// index beside the queue tag. That pair, for every member, is the roster. So the
+// table keeps a count every circle on the box shares, and whole days instead of
+// the code's exact end, which is close to unique and would sort members just as
+// well (checkkey.codeEnd, with its own test).
+func TestTheCheckKeyTableCannotSayWhichCircle(t *testing.T) {
+	allowed := map[string]bool{
+		"queueTag": true, "ownerHash": true, "expiresAt": true, "withdrawable": true,
+		"withdrawals": true, "answeredAt": true, "usedAt": true,
+	}
+	checked := 0
+	for _, path := range nonTestSources(t, filepath.Join("internal", "checkkey")) {
+		ast.Inspect(parseSource(t, path), func(n ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok || spec.Name.Name != "entry" {
+				return true
+			}
+			for _, field := range spec.Type.(*ast.StructType).Fields.List {
+				for _, name := range field.Names {
+					checked++
+					if !allowed[name.Name] {
+						t.Errorf("a check key now keeps %q beside a queue tag: if its value differs from circle to circle, the table lists who is in each. If it does not, add it here", name.Name)
+					}
+				}
+			}
+			return false
+		})
+	}
+	if checked == 0 {
+		t.Fatal("found no check key entry; this guard is scanning the wrong thing")
+	}
+
+	handler := readSource(t, filepath.Join("internal", "httpapi", "checkkey.go"))
+	for _, forbidden := range []string{"grant.Index", "grant.ID", "Terms.Tier"} {
+		if strings.Contains(handler, forbidden) {
+			t.Errorf("the check key routes read %s, which names the circle", forbidden)
+		}
+	}
 }
 
 // TestTheCountingPackagesCannotNameACircle. The queue store and the attachment
@@ -150,13 +193,19 @@ func TestThePublicWritePathsCarryAGrant(t *testing.T) {
 //     the last thing a circle does on a relay it is leaving — often on the day
 //     its window ended. Admission meters what a relay carries; it must never be
 //     the reason a relay holds on to something.
+//   - /queue/waiting is asked for a profile that is closed, by an app that holds
+//     neither its queue secret nor its code. The key was registered by an
+//     admitted member and ends with the code, and it buys one bit every five
+//     seconds. /queue/waiting/revoke only removes that key.
 var ungatedByDesign = map[string]bool{
-	"/health":              true,
-	"/nodes":               true,
-	"/admission/challenge": true,
-	"/admission/redeem":    true,
-	"/presence/revoke":     true,
-	"/profile/purge":       true,
+	"/health":               true,
+	"/nodes":                true,
+	"/admission/challenge":  true,
+	"/admission/redeem":     true,
+	"/presence/revoke":      true,
+	"/profile/purge":        true,
+	"/queue/waiting":        true,
+	"/queue/waiting/revoke": true,
 }
 
 func TestEveryMeteredRouteIsGated(t *testing.T) {

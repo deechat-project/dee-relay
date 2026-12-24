@@ -61,6 +61,10 @@ type Store struct {
 	index     map[string]uint32
 	nextIndex uint32
 
+	// withdrawals goes up when a reload takes away something that was still
+	// live. See Grant.Withdrawals.
+	withdrawals uint64
+
 	// loaded is the credential count, read on the hot path by callers deciding
 	// whether this box gates anything at all.
 	loaded atomic.Int64
@@ -95,6 +99,18 @@ type Grant struct {
 	Index uint32
 	ID    string
 	Terms Terms
+	// Withdrawals is how many reloads had taken a live credential away when this
+	// one was resolved. A check key registered on this grant keeps the number and
+	// stops working once the store's has moved on.
+	//
+	// It says nothing about which circle: every grant resolved between two
+	// reloads carries the same one. That is why it exists — remembering the
+	// credential beside the queue the key answers for would be a list of a
+	// circle's members, so withdrawing one circle ends every key instead, and the
+	// others come back the next time their owners open the app. Read under the
+	// same lock as the credential, so a reload between the two cannot hand a
+	// withdrawn circle a current number.
+	Withdrawals uint64
 }
 
 // Admitted reports whether this grant names a credential at all.
@@ -111,6 +127,7 @@ func (s *Store) Lookup(id string, now time.Time) (Grant, error) {
 	s.mu.RLock()
 	credential, known := s.credentials[id]
 	index := s.index[id]
+	withdrawals := s.withdrawals
 	s.mu.RUnlock()
 
 	if !known {
@@ -119,19 +136,38 @@ func (s *Store) Lookup(id string, now time.Time) (Grant, error) {
 	if !credential.Terms.NotAfter.After(now) {
 		return Grant{}, ErrExpiredCredential
 	}
-	return Grant{Index: index, ID: id, Terms: credential.Terms}, nil
+	return Grant{Index: index, ID: id, Terms: credential.Terms, Withdrawals: withdrawals}, nil
+}
+
+// Withdrawals is the current count. See Grant.Withdrawals.
+func (s *Store) Withdrawals() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.withdrawals
 }
 
 // Replace swaps in a new credential set, preserving the per-boot index of every
 // credential that was already known.
 func (s *Store) Replace(credentials []Credential) {
 	next := make(map[string]Credential, len(credentials))
+	now := time.Now().UTC()
 	s.mu.Lock()
 	for _, credential := range credentials {
 		next[credential.ID] = credential
 		if _, seen := s.index[credential.ID]; !seen {
 			s.nextIndex++
 			s.index[credential.ID] = s.nextIndex
+		}
+	}
+	for id, previous := range s.credentials {
+		// One that had already run out takes nothing with it: whatever was
+		// registered on it ended when it did.
+		if !previous.Terms.NotAfter.After(now) {
+			continue
+		}
+		if replacement, kept := next[id]; !kept || replacement.Terms.NotAfter.Before(previous.Terms.NotAfter) {
+			s.withdrawals++
+			break
 		}
 	}
 	s.credentials = next

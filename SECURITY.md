@@ -82,6 +82,15 @@ list rather than news:
   never the one taken. A lease whose five-minute window has passed can be, by
   anybody: it is kept for the *last seen* answer, and that is what it is worth
   against a caller with none. No mail is affected either way.
+- **A check key answers whoever holds it.** `POST /queue/waiting` takes the key
+  and nothing else, and says whether that queue holds a message. A stolen key says
+  that until it expires, is replaced or is revoked, at most once every 5 seconds.
+  It cannot read, delete or send, and it is refused as a queue secret, a session
+  and a purge hash. A key that worked as any of those would be a finding.
+- **On a relay anyone may use, check keys can be crowded out.** The table holds
+  5000 and a full one drops the key unused for longest, so a caller that registers
+  thousands can cost others their key. No mail is affected: the app shows no dot
+  until that profile is next opened.
 
 ## Before you report
 

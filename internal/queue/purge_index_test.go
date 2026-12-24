@@ -101,9 +101,15 @@ func TestPurgeIndexesHoldNothingOnceEveryRecordHasLeft(t *testing.T) {
 
 	for i := 0; i < 6; i++ {
 		id := fmt.Sprintf("m-%d", i)
-		if _, err := store.AddMessage(queueEnvelope(id, fmt.Sprintf("owner-%d", i%3)), "node"); err != nil {
+		envelope := queueEnvelope(id, fmt.Sprintf("owner-%d", i%3))
+		envelope.RecipientTag = fmt.Sprintf("tag-%d", i%2)
+		if _, err := store.AddMessage(envelope, "node"); err != nil {
 			t.Fatalf("AddMessage %s: %v", id, err)
 		}
+	}
+
+	if len(store.messagesByTag) != 2 {
+		t.Fatalf("messagesByTag holds %d tags, want 2", len(store.messagesByTag))
 	}
 
 	// 1. Purged.
@@ -127,6 +133,9 @@ func TestPurgeIndexesHoldNothingOnceEveryRecordHasLeft(t *testing.T) {
 
 	if len(store.messagesByPurge) != 0 {
 		t.Fatalf("messagesByPurge leaked %d keys: %#v", len(store.messagesByPurge), store.messagesByPurge)
+	}
+	if len(store.messagesByTag) != 0 {
+		t.Fatalf("messagesByTag leaked %d keys: %#v", len(store.messagesByTag), store.messagesByTag)
 	}
 	if len(store.acksByMessage) != 0 {
 		t.Fatalf("acksByMessage leaked %d keys: %#v", len(store.acksByMessage), store.acksByMessage)

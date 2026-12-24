@@ -153,6 +153,9 @@ Environment variables:
 - `POST /presence/query`
 - `POST /presence/revoke`
 - `POST /profile/purge`
+- `POST /queue/waiting/register` (queue-read capability, below)
+- `POST /queue/waiting` (*Check keys*, below)
+- `POST /queue/waiting/revoke`
 - `POST /prekeys` (queue-read capability, below — it fills the caller's own pool)
 - `GET /prekeys/claim?tag=<opaque-queue-tag>&device=<opaque-device-key>`
 - `GET /prekeys/status?device=<opaque-device-key>` (queue-read capability, below;
@@ -282,6 +285,39 @@ The damage bounds stay, because owning a tag is proved but *minting* one is free
 pools are capped (`DEE_NODE_MAX_PREKEY_BUCKETS`), entries per pool are capped,
 and claims are rate-limited per pool.
 
+### Check keys
+
+An app with several profiles keeps one open, and the others receive nothing until
+they are opened. A check key lets it ask whether a closed profile has mail,
+without holding anything that could read, delete or send.
+
+```
+POST /queue/waiting/register { "keyHash": "…", "ownerHash": "…" } → { "expiresAt": "…" }
+POST /queue/waiting          { "key": "…" }                        → { "waiting": true }
+POST /queue/waiting/revoke   { "key": "…" }                        → { "revoked": true }
+```
+
+Registering needs the queue secret and, on an enforcing relay, admission. The key
+is 32 random bytes, and the relay is given
+`base64url(SHA-256("deechat.check-key.v1|" || key))`. The other two routes take
+the key and nothing else.
+
+- One key per queue. A new one replaces the old one.
+- One answer per key every 5 seconds, then `429 check_too_soon`.
+- `waiting` is about messages, never receipts, and says nothing about how many,
+  from whom or of what kind.
+- A message its owner has fetched no longer counts, even if no receipt for it ever
+  comes. Apps send none to somebody they have blocked.
+- A key ends after 30 days, or on the day its code ends if that is sooner. A
+  restart forgets all of them. A key that is gone for any reason answers
+  `404 unknown_check_key`.
+- Withdrawing or shortening a live code ends every key on the relay that was
+  registered with a code, not only that circle's. Ending just one circle's would
+  mean remembering which circle each queue belongs to, and that is the list of its
+  members. The others register again when their profile is next opened.
+- At most 5000 keys. A full table drops the one unused for longest.
+- `POST /profile/purge` drops the owner's keys too.
+
 ### Relay admission
 
 Queue-read authorization above answers *whose mail is this*. Admission answers a
@@ -334,9 +370,10 @@ what was seen under it: a count says how much a circle is holding, a set of queu
 tags would be its membership roster. That is enforced by
 `internal/audit/admission_attribution_test.go`, not just by intent.
 
-Two routes are ungated on purpose even when enforcing: `POST /presence/revoke`
+Four routes are ungated on purpose even when enforcing. `POST /presence/revoke`
 and `POST /profile/purge` only ever *remove* data, and both are the last thing a
-circle does on a relay it is leaving.
+circle does on a relay it is leaving. `POST /queue/waiting` and its revoke take a
+key an admitted member registered (*Check keys*, above).
 Being ungated is also why neither may be expensive: a purge finds an owner's
 mail and its acks through an index keyed by the tombstone hash, so no caller can
 make the relay walk its queues.

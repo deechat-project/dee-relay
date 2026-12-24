@@ -12,6 +12,7 @@ import (
 
 	"deechat/chat-node/internal/admission"
 	"deechat/chat-node/internal/attachment"
+	"deechat/chat-node/internal/checkkey"
 	"deechat/chat-node/internal/config"
 	"deechat/chat-node/internal/httpapi"
 	"deechat/chat-node/internal/mesh"
@@ -81,8 +82,12 @@ func main() {
 		os.Exit(2)
 	}
 
+	// Never mesh-replicated: a key is good at the relay it was registered with.
+	checkKeys := checkkey.NewStore(checkkey.MaxKeys, time.Now)
+
 	server := httpapi.NewServerWithStores(cfg, store, pool, presenceStore, attachmentStore, prekeyStore).
-		WithAdmissions(admissions)
+		WithAdmissions(admissions).
+		WithCheckKeys(checkKeys)
 	syncer := mesh.NewSyncer(cfg, store, pool, presenceStore)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -136,6 +141,7 @@ func main() {
 				presenceStore.Prune()
 				attachmentStore.Prune()
 				prekeyStore.Prune()
+				checkKeys.Prune(admissions.Withdrawals())
 			case <-ctx.Done():
 				return
 			}
