@@ -233,6 +233,7 @@ read out of:
   relay never carried is accepted, because there is nothing behind it to destroy
   and a refusal there would be the existence oracle again. What such a caller
   gets is a slot in the caller-posted ack budget, which is capped and expires.
+  Every receipt for such a message is accepted, not only the first.
 - `POST /prekeys` and `GET /prekeys/status`. Both act on the caller's *own* pool,
   which is named by the tag its capability derives — so the request carries no
   recipient at all, and the routing id the pool belongs to never reaches the

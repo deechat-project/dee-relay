@@ -98,6 +98,23 @@ func TestAnAckForAMessageThisRelayNeverHeldIsAccepted(t *testing.T) {
 	}
 }
 
+// TestTheReadReceiptFollowsTheDeliveredOne is the same case as a client meets it:
+// two receipts for one message this relay never carried, on an enforcing node.
+func TestTheReadReceiptFollowsTheDeliveredOne(t *testing.T) {
+	server := newEnforcingTestServer()
+
+	delivered := terminalAck("ack-delivered", "msg-held-elsewhere")
+	delivered.Type = model.AckRecipientDeviceReceived
+	for _, ack := range []model.AckRecord{delivered, terminalAck("ack-read", "msg-held-elsewhere")} {
+		if got := postAckAs(t, server, ack, bobSecret); got.Code != http.StatusAccepted {
+			t.Fatalf("%s = %d, want 202; body = %s", ack.ID, got.Code, got.Body.String())
+		}
+	}
+	if got := len(fetchAcks(t, server, "alice-route", aliceSecret)); got != 2 {
+		t.Fatalf("receipts the sender can fetch = %d, want 2", got)
+	}
+}
+
 // TestAnUntaggedMessageStaysAckableInCompatMode: a client predating fetch auth
 // stamps no tag, and the node is not enforcing, so its own acks still land.
 // Enforcement is what closes this path, exactly as it does for a read.

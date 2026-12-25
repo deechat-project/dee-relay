@@ -31,8 +31,8 @@ release: v0.1.0 (candidate — no tag cut, nothing published)
 source-commit: none published yet
 binary-sha256 linux/amd64 pending
 binary-sha256 linux/arm64 pending
-binary-sha256-candidate linux/amd64 df4309c0f48c9e978279c42e8c03aa4db647269e25df92df5fb5fb0fe8520b3b
-binary-sha256-candidate linux/arm64 6d32131743960b0b76d330018388fd889f984b1852d428d6b55172c9987b1b21
+binary-sha256-candidate linux/amd64 fd1d95ad2143525669dc62010b15f98403d692e7d783ea6138a7750602682f16
+binary-sha256-candidate linux/arm64 b89c07aab639dac4d29567e65668d87080b79e94720ccc50f0c2b0b72768b485
 image-digest pending
 ```
 
@@ -43,8 +43,8 @@ a container build produces one.
 
 ### Candidate is not published, and the difference is the whole point
 
-The two `binary-sha256-candidate` lines were produced on 2026-12-24 from the
-source in the commit that records them, after check keys were added. They were built
+The two `binary-sha256-candidate` lines were produced on 2026-12-25 from the
+source in the commit that records them, after the ack fix of that day. They were built
 by the **pinned toolchain** (go1.26.12, fetched with
 `go install golang.org/dl/go1.26.12`) cross-compiling on macOS with the flags in
 `deploy/build.sh` — twice per architecture, identical bytes both times. What that

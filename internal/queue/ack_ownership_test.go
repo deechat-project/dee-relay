@@ -81,6 +81,48 @@ func TestAnAckForAnUnknownMessageIsStoredUnproved(t *testing.T) {
 	}
 }
 
+// TestEveryAckForAMessageHeldElsewhereIsStored. A contact on another relay sends
+// its receipts to one that never carried the message: "delivered" first, "read"
+// later, and either again if the answer was lost. The first one used to bind the
+// message id to an empty tag, which nobody can match under fetch authorization,
+// so every later one was refused.
+func TestEveryAckForAMessageHeldElsewhereIsStored(t *testing.T) {
+	store, now := ownedMessageStore(t)
+	auth := NewAuth([]string{strangerSecret}, false)
+
+	delivered := readAck("ack-delivered", "msg-elsewhere", now)
+	delivered.Type = model.AckRecipientDeviceReceived
+	if err := store.AddAckWithGrant(delivered, "node-a", Grant{}, auth); err != nil {
+		t.Fatalf("delivered ack = %v", err)
+	}
+	if err := store.AddAckWithGrant(readAck("ack-read", "msg-elsewhere", now), "node-a", Grant{}, auth); err != nil {
+		t.Fatalf("read ack after the delivered one = %v", err)
+	}
+	if err := store.AddAckWithGrant(readAck("ack-read", "msg-elsewhere", now), "node-a", Grant{}, auth); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("repeated read ack = %v, want ErrDuplicate", err)
+	}
+}
+
+// TestAnUntaggedQueuedMessageIsStillGuarded is the limit of the rule above: an
+// empty tag stops guarding only once there is no envelope behind it.
+func TestAnUntaggedQueuedMessageIsStillGuarded(t *testing.T) {
+	store, now := ownedMessageStore(t)
+	untagged := taggedEnvelope("msg-untagged", now)
+	untagged.RecipientTag = ""
+	if _, err := store.AddMessage(untagged, "node-a"); err != nil {
+		t.Fatalf("AddMessage returned %v", err)
+	}
+	before := store.Stats().Messages
+
+	err := store.AddAckWithGrant(readAck("ack-1", "msg-untagged", now), "node-a", Grant{}, NewAuth([]string{strangerSecret}, false))
+	if !errors.Is(err, ErrNotOwned) {
+		t.Fatalf("ack for a queued untagged message = %v, want ErrNotOwned", err)
+	}
+	if got := store.Stats().Messages; got != before {
+		t.Fatalf("queued messages after the refused ack = %d, want %d", got, before)
+	}
+}
+
 // TestAnUnprovedAckDoesNotBindATagAnEnvelopeThenInherits. An ack can arrive
 // before the message it names — a replicating peer, or a retry that overtook the
 // envelope. The empty binding it leaves must be superseded when the real

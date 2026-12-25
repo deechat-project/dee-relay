@@ -460,8 +460,8 @@ func (s *Store) AddAck(ack model.AckRecord, nodeID string) error {
 // auth is what the caller proved about itself, and it is checked against the
 // acked message's recipient tag: five of the six ack types delete the message
 // they name, so an unproved ack is a way to destroy a third party's queued mail
-// with nothing but its id. ErrNotOwned when the node holds a tag for the message
-// and the caller cannot match it.
+// with nothing but its id. ErrNotOwned when the node holds a tag for the message,
+// or the message itself, and the caller cannot match it.
 func (s *Store) AddAckWithGrant(ack model.AckRecord, nodeID string, grant Grant, auth Auth) error {
 	ack.ID = strings.TrimSpace(ack.ID)
 	ack.MessageID = strings.TrimSpace(ack.MessageID)
@@ -509,8 +509,14 @@ func (s *Store) AddAckWithGrant(ack model.AckRecord, nodeID string, grant Grant,
 	// that already timed out. What that leaves an unproved caller is a slot in
 	// the caller-posted ack budget, which is bounded and self-healing — parity
 	// with what posting to a fabricated recipient already buys a caller.
+	//
+	// That holds for every ack of such a message, not only the first. The first
+	// binds the id to an empty tag, which nobody can match while fetch
+	// authorization is enforced, so an empty tag guards something only while an
+	// envelope is still queued under it.
 	ack.RecipientTag = ""
-	if tag, bound := s.recipientTagForMessageLocked(ack.MessageID); bound {
+	_, queued := s.messages[ack.MessageID]
+	if tag, bound := s.recipientTagForMessageLocked(ack.MessageID); bound && (queued || tag != "") {
 		if !auth.permits(tag) {
 			return ErrNotOwned
 		}
