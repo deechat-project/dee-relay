@@ -57,6 +57,7 @@ func TestAnEnforcingRelayRefusesAnUnprovisionedClient(t *testing.T) {
 		{http.MethodGet, "/messages?recipient=bob-route", nil},
 		{http.MethodPost, "/acks", model.AckRecord{}},
 		{http.MethodGet, "/acks?sender=alice-route", nil},
+		{http.MethodPost, "/acks/applied", map[string]any{"ids": []string{"ack-1"}}},
 		{http.MethodPost, "/presence/heartbeat", model.PresenceHeartbeat{}},
 		{http.MethodPost, "/presence/query", model.PresenceQuery{}},
 		{http.MethodPost, "/prekeys", model.PrekeyPublish{}},

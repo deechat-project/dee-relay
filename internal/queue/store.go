@@ -580,7 +580,7 @@ func (s *Store) AcksForSender(sender string, limit int, auth Auth) []model.AckRe
 			s.deleteAckLocked(id)
 			continue
 		}
-		if ack.Sender == sender && auth.permits(ack.SenderTag) {
+		if !ack.Applied && ack.Sender == sender && auth.permits(ack.SenderTag) {
 			acks = append(acks, ack)
 		}
 	}
@@ -591,6 +591,32 @@ func (s *Store) AcksForSender(sender string, limit int, auth Auth) []model.AckRe
 		return acks[:limit]
 	}
 	return acks
+}
+
+// MarkAcksApplied stops serving the acks in ids to a sender that has saved them.
+// Without it the oldest acks fill AcksForSender's limit until they expire, and
+// the newer ones behind them are never served.
+//
+// Hidden, not deleted. The record still keeps a pool member from bringing the
+// delivered message back (hasTerminalAckLocked), and still holds the tag a later
+// ack for that message is proved against. It leaves at its expiry, as before.
+//
+// Only an ack whose SenderTag auth proves is marked. An untagged one never is,
+// even where auth may read it: anyone could hide it from the sender it is for.
+// Ids that match nothing are skipped without a word, so a caller learns nothing
+// about which exist.
+func (s *Store) MarkAcksApplied(ids []string, auth Auth) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, id := range ids {
+		ack, exists := s.acks[id]
+		if !exists || ack.Applied || ack.SenderTag == "" || !auth.permits(ack.SenderTag) {
+			continue
+		}
+		ack.Applied = true
+		s.acks[id] = ack
+	}
 }
 
 // Snapshot returns the first page of the queue. Kept for callers that want a

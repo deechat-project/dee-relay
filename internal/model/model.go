@@ -77,6 +77,11 @@ type AckRecord struct {
 	// would only invalidate the ack it tampered with. Bounded on the way in
 	// (see queue.MaxAckReasonBytes) — this is an ack lane, not a mailbox.
 	Reason string `json:"reason,omitempty"`
+
+	// Applied is set once the sender says it has saved this ack, and stops this
+	// relay serving it (see queue.Store.MarkAcksApplied). It is this relay's own
+	// note: never read off the wire, and never sent to a pool member.
+	Applied bool `json:"-"`
 }
 
 type NodeInfo struct {

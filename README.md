@@ -144,6 +144,7 @@ Environment variables:
 - `POST /acks` (queue-read capability, below — an ack is a write into the acked
   message's queue)
 - `GET /acks?sender=<opaque-sender-id>` (queue-read capability, below)
+- `POST /acks/applied` (queue-read capability, below)
 - `POST /attachments/chunks`
 - `GET /attachments/chunks?recipient=<opaque-routing-id>&capability=<opaque-secret>`
 - `POST /attachments/complete`
@@ -220,7 +221,7 @@ stateless and works on whichever node holds the queue. A wrong capability return
 not an existence oracle. Only a missing capability on an enforcing node returns
 `401 capability_required`.
 
-**The same header authorizes three writes.** A queue is not only something to
+**The same header authorizes these writes.** A queue is not only something to
 read out of:
 
 - `POST /acks`. Five of the six ack types delete the message they name, so an
@@ -239,6 +240,15 @@ read out of:
   recipient at all, and the routing id the pool belongs to never reaches the
   relay. Refused with `401 capability_required` in both modes: unlike a read,
   there is no pre-fetch-auth record here whose compatibility has to be kept.
+- `POST /acks/applied`, body `{"ids": ["…"]}`, at most 500 ids. A sender names the
+  acks it has saved, and this relay stops serving them. Without it the 100 oldest
+  acks fill every answer to `GET /acks` until they expire, and newer ones wait
+  behind them. The record itself stays until its expiry: it is what keeps a pool
+  member from bringing a delivered message back. An ack is hidden only for a
+  caller that proves its `senderTag`, and an ack with no tag is never hidden.
+  `401 capability_required` in both modes. A report within the limit is always
+  answered `{"accepted": true}`, whether or not the ids exist. Pool members are not told,
+  so each serves the ack until the sender tells it too.
 
 `GET /prekeys/claim` is the exception and takes no capability, because a sender
 claiming from its recipient's pool does not hold the recipient's secret. It names

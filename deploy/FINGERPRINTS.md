@@ -31,8 +31,8 @@ release: v0.1.0 (candidate — no tag cut, nothing published)
 source-commit: none published yet
 binary-sha256 linux/amd64 pending
 binary-sha256 linux/arm64 pending
-binary-sha256-candidate linux/amd64 fd1d95ad2143525669dc62010b15f98403d692e7d783ea6138a7750602682f16
-binary-sha256-candidate linux/arm64 b89c07aab639dac4d29567e65668d87080b79e94720ccc50f0c2b0b72768b485
+binary-sha256-candidate linux/amd64 1a6bf1b1f9006aa9197caffd83c7cb1e3131a49e3198ef62abcf77be46224132
+binary-sha256-candidate linux/arm64 e813cdc1d6301a85ca6d5cc23cf3bb58a2198061b476f6d5865fe90c31b82964
 image-digest pending
 ```
 
@@ -44,8 +44,8 @@ a container build produces one.
 ### Candidate is not published, and the difference is the whole point
 
 The two `binary-sha256-candidate` lines were produced on 2026-12-25 from the
-source in the commit that records them, after the ack fix of that day. They were built
-by the **pinned toolchain** (go1.26.12, fetched with
+source in the commit that records them, the one that adds `POST /acks/applied`. They
+were built by the **pinned toolchain** (go1.26.12, fetched with
 `go install golang.org/dl/go1.26.12`) cross-compiling on macOS with the flags in
 `deploy/build.sh` — twice per architecture, identical bytes both times. What that
 establishes is real but narrow: the source is deterministic under the pinned

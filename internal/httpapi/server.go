@@ -143,6 +143,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /messages", s.handleGetMessages)
 	s.mux.HandleFunc("POST /acks", s.handlePostAck)
 	s.mux.HandleFunc("GET /acks", s.handleGetAcks)
+	s.mux.HandleFunc("POST /acks/applied", s.handleAcksApplied)
 	s.mux.HandleFunc("POST /presence/heartbeat", s.handlePresenceHeartbeat)
 	s.mux.HandleFunc("POST /presence/query", s.handlePresenceQuery)
 	s.mux.HandleFunc("POST /presence/revoke", s.handlePresenceRevoke)
@@ -622,6 +623,38 @@ func (s *Server) handleGetAcks(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxAppliedAcks is how many acks one report may name: the most that one
+// GET /acks can return.
+const maxAppliedAcks = 500
+
+// handleAcksApplied takes a sender's word that it has saved these acks, and
+// stops serving them. It needs the queue secret in both modes, as every route
+// acting on the caller's own queue does, and answers the same whether or not an
+// id was known.
+func (s *Server) handleAcksApplied(w http.ResponseWriter, r *http.Request) {
+	if _, admitted := s.admit(w, r); !admitted {
+		return
+	}
+	if _, ok := s.queueSubject(w, r); !ok {
+		return
+	}
+	var value struct {
+		IDs []string `json:"ids"`
+	}
+	if err := decodeJSON(r, &value); err != nil {
+		writeDecodeError(w, err, "invalid_json", err.Error())
+		return
+	}
+	if len(value.IDs) == 0 || len(value.IDs) > maxAppliedAcks {
+		writeError(w, http.StatusBadRequest, "invalid_applied_acks",
+			fmt.Sprintf("ids must name between 1 and %d acks", maxAppliedAcks))
+		return
+	}
+	auth := queue.NewAuth(strings.Fields(r.Header.Get(queueCapabilityHeader)), false)
+	s.store.MarkAcksApplied(value.IDs, auth)
+	writeJSON(w, http.StatusOK, map[string]any{"accepted": true})
+}
+
 // queueCapabilityHeader carries the queue secrets a fetch is proving ownership
 // with, space-separated (more than one only across a rotation). A header, not a
 // query parameter: a query string lands in every proxy access log, and unlike an
@@ -653,7 +686,7 @@ func (s *Server) queueAuth(w http.ResponseWriter, r *http.Request) (queue.Auth, 
 	return queue.NewAuth(secrets, !s.cfg.RequireFetchAuth), true
 }
 
-// queueSubject is the queue tag a caller is acting *as*, for the two routes that
+// queueSubject is the queue tag a caller is acting *as*, for the routes that
 // operate on the caller's own pool rather than on a record somebody stamped. It
 // writes the response and returns false when nothing was presented.
 //
