@@ -58,7 +58,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
 
 # distroless/static rather than scratch: it carries CA certificates, which the
 # mesh syncer needs to reach an HTTPS peer, and a nonroot passwd entry.
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:f5b485ea962d9bd1186b2f6b3a061191539b905b82ec395de78cbfae51f20e35 AS runtime
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime
 COPY --from=build /out/dee-relay /usr/local/bin/dee-relay
 
 # 65532 is distroless' nonroot uid. Numeric on purpose: the runtime must not

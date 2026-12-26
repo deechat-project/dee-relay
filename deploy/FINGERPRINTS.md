@@ -27,55 +27,41 @@ These lines are read by `deploy/verify-artifact.sh`; keep the format
 (`binary-sha256 linux/<arch> <64 hex chars>`).
 
 ```
-release: v0.1.0 (candidate — no tag cut, nothing published)
-source-commit: none published yet
-binary-sha256 linux/amd64 pending
-binary-sha256 linux/arm64 pending
-binary-sha256-candidate linux/amd64 1a6bf1b1f9006aa9197caffd83c7cb1e3131a49e3198ef62abcf77be46224132
-binary-sha256-candidate linux/arm64 e813cdc1d6301a85ca6d5cc23cf3bb58a2198061b476f6d5865fe90c31b82964
-image-digest pending
+release: v0.1.0
+source-commit: the commit the v0.1.0 tag names
+binary-sha256 linux/amd64 1a6bf1b1f9006aa9197caffd83c7cb1e3131a49e3198ef62abcf77be46224132
+binary-sha256 linux/arm64 e813cdc1d6301a85ca6d5cc23cf3bb58a2198061b476f6d5865fe90c31b82964
+image-digest none, no image is published
 ```
 
-**No release has been built from the pinned image yet**, so the published lines
-stay `pending` and `verify-artifact.sh` still exits 4 for anyone asking it to
-check a published claim. That is the honest answer and it does not change until
-a container build produces one.
+**v0.1.0 is a source release.** No binary and no container image is offered for
+download: build either one from the tag and compare the binary with the lines
+above. An unchanged tree matches, and `verify-artifact.sh` exits 0.
 
-### Candidate is not published, and the difference is the whole point
+### How these digests were confirmed
 
-The two `binary-sha256-candidate` lines were produced on 2026-12-25 from the
-source in the commit that records them, the one that adds `POST /acks/applied`. They
-were built by the **pinned toolchain** (go1.26.12, fetched with
-`go install golang.org/dl/go1.26.12`) cross-compiling on macOS with the flags in
-`deploy/build.sh` — twice per architecture, identical bytes both times. What that
-establishes is real but narrow: the source is deterministic under the pinned
-compiler.
+Two independent build paths produced the same bytes for both architectures:
 
-What it does **not** establish is that the digest reproduces by the route this
-document tells a third party to use, which is `deploy/Dockerfile` with its
-digest-pinned builder. Nobody has run that route yet. Promoting these numbers to
-the published lines before someone does would publish a value whose documented
-reproduction path has never been executed — the same mistake as publishing a
-digest from an unpinned toolchain, arrived at from the other direction.
+- The **pinned toolchain** (go1.26.12, fetched with
+  `go install golang.org/dl/go1.26.12`), cross-compiling on macOS with the flags
+  in `deploy/build.sh`.
+- The **pinned container build**, `deploy/verify-artifact.sh --runtime podman`,
+  on 2026-12-26 (podman 6.2.1 in a Fedora VM on an Intel Mac, arm64 under
+  emulation). Both base pins were current that day.
 
-So they sit here instead, where they do the one job they are good for: the
-container build, when it happens, has something to disagree with. Two independent
-paths landing on the same 64 hex characters is the evidence the reproducible-build
-claim actually rests on; `internal/audit` asserts the two paths *ask* for the same
-flags, and only this comparison shows they *produce* the same bytes.
+`internal/audit` asserts the two paths *ask* for the same flags. Only this
+comparison shows they *produce* the same bytes.
 
-They replace an earlier pair recorded 2026-08-10, which the `dee-tiny-node` →
-`dee-relay` rename invalidated: the Go package import path is compiled into the
-binary whatever `-trimpath` does, so moving `cmd/` moves the digest. The module
-path `deechat/chat-node` is frozen for exactly this reason, and nothing else
-scheduled before release touches a digest input.
+The Go package import path is compiled into the binary whatever `-trimpath`
+does, so moving `cmd/` or renaming the module moves the digest. The module path
+`deechat/chat-node` is frozen for that reason.
 
-Both base pins were confirmed current on 2026-08-10 (`deploy/base-pins.sh`), so a
-container build run soon uses exactly the bases these candidates were meant to
-match. If a pin moves first, rebuild the candidates too — the comparison is
-meaningless across different bases.
+### Publishing the next release
 
-### Promoting a candidate to published
+A new digest starts as a **candidate**, on a line of its own
+(`binary-sha256-candidate linux/<arch> <64 hex chars>`), with the matching
+`binary-sha256` line set back to `pending`. A candidate says one build path
+produced it. It is not a published claim, and the script never treats it as one.
 
 ```bash
 deploy/base-pins.sh                      # pins still current? if not, stop
@@ -83,17 +69,11 @@ deploy/verify-artifact.sh --arch amd64   # container build; exit 5 == matches ca
 deploy/verify-artifact.sh --arch arm64
 ```
 
-On exit 5 for both architectures: move each digest from its
-`binary-sha256-candidate` line to the matching `binary-sha256` line, drop the
-candidate lines, record the commit in this repository the release was built
-from, cut the `v0.1.0` tag there, and record the
-`image-digest` from the push. On exit 1, the two build paths disagree — that is a
-finding about the build, not a formatting problem, and nothing gets published
-until it is explained.
-
-The tag is deliberately **not** cut yet. A tag that has to move because the
-container build disagreed is worse than a commit id in a record, so `v0.1.0`
-lands on the source only once the digest it names is confirmed.
+On exit 5 for both architectures: move each digest to its `binary-sha256` line,
+drop the candidate lines, name the release, and tag that commit. If an image is
+pushed, record its `image-digest`. On exit 1 the two build paths disagree. That
+is a finding about the build, not a formatting problem, and nothing gets
+published until it is explained. The tag comes last, so it never has to move.
 
 ### What makes the rebuild reproducible
 
@@ -128,9 +108,10 @@ lands on the source only once the digest it names is confirmed.
 
 ### The image digest is not the reproducible one
 
-`image-digest` above identifies the exact image we pushed, for pinning a pull
-(`podman pull …@sha256:…` in `dee-relay-container.service`). The registry
-verifies it on download, so it is a real integrity check.
+No image is published for v0.1.0. When one is, `image-digest` will identify the
+exact image we pushed, for pinning a pull (`podman pull …@sha256:…` in
+`dee-relay-container.service`). The registry verifies it on download, so it is a
+real integrity check.
 
 It is **not** something a third party should expect to reproduce. Layer tarballs
 and the image config carry timestamps and ordering that the binary does not;

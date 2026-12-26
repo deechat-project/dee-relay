@@ -298,17 +298,16 @@ that on the host before reloading. `probe-public.sh` has been checked against a
 stand-in proxy implementing the same rules, which validates the probe, not the
 configs.
 
-**No release has been built from the pinned image, so `FINGERPRINTS.md` records no
-digests yet** and `verify-artifact.sh` exits 4 saying there is nothing to compare
-against. The container build path is the one thing here that needs a machine
-with Docker or podman; everything else has been run. Note also what `build.sh
---verify` does and does not show: determinism for one toolchain on one machine,
-which is the necessary half of a reproducible build, not the sufficient one. It
-now prints the pinned version alongside the local one and says plainly when they
-differ, because a digest from the wrong toolchain is not the release digest.
+**The arm64 image has been built but not started.** Its binary matches the
+published digest. The amd64 image was started and answered `/health`. Note also
+what `build.sh --verify` does and does not show: determinism for one toolchain on
+one machine, which is the necessary half of a reproducible build, not the
+sufficient one. It prints the pinned version alongside the local one and says
+plainly when they differ, because a digest from the wrong toolchain is not the
+release digest.
 
-The endpoint fingerprint table is empty for the same reason as the single-relay
-acceptance runs: there is no host.
+The endpoint fingerprint table is empty: no relay's certificate fingerprint has
+been published yet.
 
 **Replication has been verified on a three-relay loopback pool, not on three
 hosts.** Everything above ran against three binaries on one machine talking over
