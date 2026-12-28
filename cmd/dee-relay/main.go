@@ -55,7 +55,7 @@ func main() {
 		logger.Warn("advertised public url re-derived: this host's address changed",
 			"previous", previous, "current", current, "configured", cfg.PublicURL)
 	})
-	presenceStore := presence.NewStore(5000, 24*time.Hour, time.Now)
+	presenceStore := presence.NewStore(presence.MaxRecords, 24*time.Hour, time.Now)
 	attachmentStore := attachment.NewRelay(cfg.RelayMaxWindow, cfg.MaxChunkBytes, cfg.MaxAttachmentBytes, cfg.RelayMaxSessions, cfg.RelayIdleTimeout, time.Now)
 	// One-time prekeys are pinned to this home node (claim-once authority) and
 	// are deliberately NOT mesh-replicated — the syncer never carries them.

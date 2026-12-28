@@ -42,9 +42,8 @@ var storePackages = map[string]bool{
 // entry: an allowlist nobody has to justify to is how the defect above comes
 // back wearing a different constructor.
 var notSizedFromConfig = map[string]string{
-	"presence.NewStore": "the presence table's 5000 records and 24h last-seen TTL are " +
-		"hardcoded identically here and in NewServer, and deploy/memory-ceiling.sh " +
-		"counts them as not configurable; changing that means changing all three",
+	"presence.NewStore": "sized by presence.MaxRecords, a constant that NewServer uses too and " +
+		"that deploy/memory-ceiling.sh counts as not configurable",
 	"admission.NewStore": "sized by the credential file it is asked to load, which is " +
 		"the configured part; the constructor takes nothing",
 	"checkkey.NewStore": "sized by checkkey.MaxKeys, a constant that NewServer uses too " +

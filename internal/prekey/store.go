@@ -26,7 +26,8 @@ import (
 )
 
 const (
-	defaultMaxPerRecipient = 100
+	// MaxPerRecipient is the one-time pool ceiling for a single device.
+	MaxPerRecipient = 100
 	// defaultMaxBuckets caps how many device pools this store will hold at once.
 	// Every other cap in the node bounds a per-identity quantity; without this
 	// one the bucket map itself is unbounded, so a caller that publishes under a
@@ -107,7 +108,7 @@ func NewStore(maxPerRecipient int, publishedTTL time.Duration, now func() time.T
 // NewStoreWithLimits builds a Store from an operator's configured caps.
 func NewStoreWithLimits(limits Limits, now func() time.Time) *Store {
 	if limits.MaxPerRecipient <= 0 {
-		limits.MaxPerRecipient = defaultMaxPerRecipient
+		limits.MaxPerRecipient = MaxPerRecipient
 	}
 	if limits.MaxBuckets <= 0 {
 		limits.MaxBuckets = defaultMaxBuckets
@@ -151,7 +152,14 @@ func NewStoreWithLimits(limits Limits, now func() time.Time) *Store {
 // nothing is stored in that case, including the last-resort prekey. A caller
 // that already has a bucket is never refused, so a relay at capacity keeps
 // serving the recipients it already carries.
+//
+// A batch with one field over its limit is refused whole, the same way. The
+// httpapi layer has said so to the caller by then; this is what keeps the store
+// within its count for anybody else who calls it.
 func (s *Store) Publish(ownerTag string, value model.PrekeyPublish) (int, bool) {
+	if !value.Fits() {
+		return 0, false
+	}
 	ownerTag = strings.TrimSpace(ownerTag)
 	if ownerTag == "" {
 		return 0, false
@@ -255,6 +263,8 @@ func (s *Store) Claim(ownerTag, deviceKey string) (model.PrekeyEntry, bool) {
 	// available to pop, so an empty queue never spends a token.
 	if len(queue) > 0 && s.takeTokenLocked(key, now) {
 		claimed := queue[0]
+		// The array under the queue lives on, and would keep the prekey with it.
+		queue[0] = entry{}
 		s.queues[key] = queue[1:]
 		if len(s.queues[key]) == 0 {
 			delete(s.queues, key)
@@ -335,6 +345,7 @@ func (s *Store) pruneLocked(now time.Time) {
 				kept = append(kept, item)
 			}
 		}
+		clear(queue[len(kept):])
 		if len(kept) == 0 {
 			delete(s.queues, key)
 		} else {

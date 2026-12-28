@@ -38,7 +38,7 @@ type Server struct {
 }
 
 func NewServer(cfg config.Config, store *queue.Store, pool *peer.Pool, presenceStore ...*presence.Store) *Server {
-	p := presence.NewStore(5000, 24*time.Hour, time.Now)
+	p := presence.NewStore(presence.MaxRecords, 24*time.Hour, time.Now)
 	if len(presenceStore) > 0 && presenceStore[0] != nil {
 		p = presenceStore[0]
 	}
@@ -228,6 +228,8 @@ func (s *Server) handlePostAttachmentChunk(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	switch err := s.attachments.PushWithGrant(chunk, attachmentGrant(grant)); {
+	case errors.Is(err, attachment.ErrFieldTooLong):
+		writeFieldTooLong(w)
 	case err == nil:
 		writeJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "duplicate": false})
 	case errors.Is(err, attachment.ErrDuplicate):
@@ -339,7 +341,12 @@ func (s *Server) handlePresenceHeartbeat(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var value model.PresenceHeartbeat
-	if err := decodeJSON(r, &value); err != nil || !s.presence.HeartbeatWithGrant(value, presenceGrant(grant, r)) {
+	err := decodeJSON(r, &value)
+	if err == nil && !value.Fits() {
+		writeFieldTooLong(w)
+		return
+	}
+	if err != nil || !s.presence.HeartbeatWithGrant(value, presenceGrant(grant, r)) {
 		writeDecodeError(w, err, "invalid_presence", "presence heartbeat is invalid")
 		return
 	}
@@ -367,7 +374,9 @@ func (s *Server) handlePresenceQuery(w http.ResponseWriter, r *http.Request) {
 // carries, never to hold on to it. Neither is free service, and both already
 // require a secret (the owner or purge hash) that only the owner holds.
 //
-// Because they are ungated, neither may be expensive. The queue half of a purge
+// Because they are ungated, neither may be expensive. Each leaves a tombstone, so
+// the hash is held to model.MaxHashBytes: without that, anybody could fill the
+// relay's memory without a credential. The queue half of a purge
 // is two index lookups — the owner's message ids under its tombstone hash, then
 // each message's ack ids — rather than the walk of both record maps under s.mu
 // that it used to be. The presence half is a walk of a table capped at 5000
@@ -379,6 +388,10 @@ func (s *Server) handlePresenceRevoke(w http.ResponseWriter, r *http.Request) {
 		writeDecodeError(w, err, "invalid_revoke", "owner hash is required")
 		return
 	}
+	if len(value.OwnerHash) > model.MaxHashBytes {
+		writeFieldTooLong(w)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"removed": s.presence.Revoke(value.OwnerHash)})
 }
 
@@ -386,6 +399,10 @@ func (s *Server) handleProfilePurge(w http.ResponseWriter, r *http.Request) {
 	var value model.ProfilePurge
 	if err := decodeJSON(r, &value); err != nil || value.PurgeHash == "" {
 		writeDecodeError(w, err, "invalid_purge", "purge hash is required")
+		return
+	}
+	if len(value.PurgeHash) > model.MaxHashBytes {
+		writeFieldTooLong(w)
 		return
 	}
 	messages, acks := s.store.PurgeOwner(value.PurgeHash)
@@ -411,6 +428,12 @@ func (s *Server) handlePublishPrekeys(w http.ResponseWriter, r *http.Request) {
 	var value model.PrekeyPublish
 	if err := decodeJSON(r, &value); err != nil || (len(value.Entries) == 0 && value.LastResort == nil) {
 		writeDecodeError(w, err, "invalid_prekey_publish", "at least one of entries or lastResort is required")
+		return
+	}
+	// The batch is refused whole. A client takes an accepted one to mean that
+	// every prekey in it is here, and would go on believing in one left out.
+	if !value.Fits() {
+		writeFieldTooLong(w)
 		return
 	}
 	added, ok := s.prekeys.Publish(owner, value)
@@ -518,6 +541,8 @@ func (s *Server) handlePostMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusGone, "expired", "message envelope is already expired")
 	case errors.Is(err, queue.ErrPayloadTooLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "encrypted payload exceeds the node size cap")
+	case errors.Is(err, queue.ErrFieldTooLong):
+		writeFieldTooLong(w)
 	case errors.Is(err, queue.ErrPairQuotaFull):
 		writeError(w, http.StatusTooManyRequests, "pair_quota_full", "per-pair backlog quota is full; back off and retry")
 	case errors.Is(err, queue.ErrSlotsFull):
@@ -589,6 +614,8 @@ func (s *Server) handlePostAck(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"accepted": true, "duplicate": true})
 	case errors.Is(err, queue.ErrExpired):
 		writeError(w, http.StatusGone, "expired", "ack is already expired")
+	case errors.Is(err, queue.ErrFieldTooLong):
+		writeFieldTooLong(w)
 	case errors.Is(err, queue.ErrNotOwned):
 		// 403 and not 404: this answers nothing about whether the message
 		// exists. The node refuses only where it holds a tag the caller could
@@ -819,6 +846,13 @@ func writeDecodeError(w http.ResponseWriter, err error, code, message string) {
 		return
 	}
 	writeError(w, http.StatusBadRequest, code, message)
+}
+
+// writeFieldTooLong refuses a request for a field over its limit, on any route.
+// 413 and not 400, because that is what tells a client not to send it again.
+func writeFieldTooLong(w http.ResponseWriter) {
+	writeError(w, http.StatusRequestEntityTooLarge, "field_too_long",
+		"a field in this request is longer than this relay holds")
 }
 
 func decodeJSON(r *http.Request, target any) error {

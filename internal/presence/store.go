@@ -8,6 +8,11 @@ import (
 	"deechat/chat-node/internal/model"
 )
 
+// MaxRecords bounds the heartbeat table and, separately, the revocations beside
+// it. A constant and not a knob: deploy/memory-ceiling.sh counts it as not
+// configurable, and internal/audit fails when the two differ.
+const MaxRecords = 5000
+
 // maxRecordsPerCaller is one caller's share of the heartbeat table: how many
 // records it may hold once the table is full and a slot has to be taken from
 // somebody. Below capacity it is not consulted at all — a share is a claim on a
@@ -67,7 +72,7 @@ type Store struct {
 
 func NewStore(maxRecords int, lastSeenTTL time.Duration, now func() time.Time) *Store {
 	if maxRecords <= 0 {
-		maxRecords = 5000
+		maxRecords = MaxRecords
 	}
 	if lastSeenTTL <= 0 {
 		lastSeenTTL = 24 * time.Hour
@@ -103,6 +108,9 @@ func (s *Store) Heartbeat(value model.PresenceHeartbeat) bool {
 // re-sending every record it holds — and even then only against callers that
 // proved no more than it did.
 func (s *Store) HeartbeatWithGrant(value model.PresenceHeartbeat, grant Grant) bool {
+	if !value.Fits() {
+		return false
+	}
 	value.OwnerHash = strings.TrimSpace(value.OwnerHash)
 	value.GrantHash = strings.TrimSpace(value.GrantHash)
 	now := s.now().UTC()
@@ -207,6 +215,9 @@ func (s *Store) Query(grants []string) []model.PresenceStatus {
 }
 
 func (s *Store) Revoke(ownerHash string) int {
+	if len(ownerHash) > model.MaxHashBytes {
+		return 0
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	count := 0
@@ -266,7 +277,7 @@ func (s *Store) ImportRevocations(values []model.PresenceRevocation) {
 	defer s.mu.Unlock()
 	now := s.now().UTC()
 	for _, value := range values {
-		if value.OwnerHash == "" || !value.ExpiresAt.After(now) {
+		if value.OwnerHash == "" || len(value.OwnerHash) > model.MaxHashBytes || !value.ExpiresAt.After(now) {
 			continue
 		}
 		current, exists := s.revocations[value.OwnerHash]

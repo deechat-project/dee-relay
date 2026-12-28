@@ -17,6 +17,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"deechat/chat-node/internal/model"
 )
 
 // keyDomain domain-separates the key hash. The app derives the same hash over
@@ -36,8 +38,8 @@ const (
 	// MinInterval is the shortest time between two answers to one key.
 	MinInterval = 5 * time.Second
 
-	// maxOwnerHashBytes bounds the one field a caller may size.
-	maxOwnerHashBytes = 128
+	// maxOwnerHashBytes bounds the owner hash. The key hash has one length.
+	maxOwnerHashBytes = model.MaxHashBytes
 )
 
 var (
@@ -248,7 +250,12 @@ func (s *Store) dropLeastUsed() {
 	s.drop(oldest)
 }
 
+// validHash looks at the length first, because base64 skips line breaks: 43
+// characters and any number of those decode to the same 32 bytes.
 func validHash(hash string) bool {
+	if len(hash) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
+		return false
+	}
 	decoded, err := base64.RawURLEncoding.DecodeString(hash)
 	return err == nil && len(decoded) == sha256.Size
 }

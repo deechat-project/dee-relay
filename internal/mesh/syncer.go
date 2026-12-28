@@ -148,7 +148,7 @@ func NewSyncer(cfg config.Config, store *queue.Store, pool *peer.Pool, presenceS
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	p := presence.NewStore(5000, 24*time.Hour, time.Now)
+	p := presence.NewStore(presence.MaxRecords, 24*time.Hour, time.Now)
 	if len(presenceStores) > 0 && presenceStores[0] != nil {
 		p = presenceStores[0]
 	}

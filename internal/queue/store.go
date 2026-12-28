@@ -20,6 +20,7 @@ var (
 	ErrPairQuotaFull   = errors.New("per-pair backlog quota is full")
 	ErrSlotsFull       = errors.New("this circle's queue slots are all occupied")
 	ErrPayloadTooLarge = errors.New("encrypted payload exceeds the size cap")
+	ErrFieldTooLong    = errors.New("a field is longer than the relay holds")
 	ErrInvalid         = errors.New("record is invalid")
 	ErrNotOwned        = errors.New("caller did not prove ownership of the queue this record belongs to")
 )
@@ -278,6 +279,9 @@ func (s *Store) AddMessage(envelope model.MessageEnvelope, nodeID string) (model
 
 // AddMessageWithGrant queues an envelope against an admitted credential's terms.
 func (s *Store) AddMessageWithGrant(envelope model.MessageEnvelope, nodeID string, grant Grant) (model.AckRecord, error) {
+	if err := s.checkEnvelopeSize(envelope); err != nil {
+		return model.AckRecord{}, err
+	}
 	envelope.ID = strings.TrimSpace(envelope.ID)
 	envelope.Sender = strings.TrimSpace(envelope.Sender)
 	envelope.Recipient = strings.TrimSpace(envelope.Recipient)
@@ -288,9 +292,6 @@ func (s *Store) AddMessageWithGrant(envelope model.MessageEnvelope, nodeID strin
 
 	if envelope.ID == "" || envelope.Sender == "" || envelope.Recipient == "" || envelope.EncryptedPayload == "" {
 		return model.AckRecord{}, ErrInvalid
-	}
-	if len(envelope.EncryptedPayload) > s.maxPayloadBytes {
-		return model.AckRecord{}, ErrPayloadTooLarge
 	}
 	if envelope.CreatedAt.IsZero() {
 		envelope.CreatedAt = now
@@ -352,6 +353,18 @@ func (s *Store) AddMessageWithGrant(envelope model.MessageEnvelope, nodeID strin
 	}
 	s.addMessageLocked(envelope, grant.Credential)
 	return ack, nil
+}
+
+// checkEnvelopeSize is asked before anything is trimmed: what counts is what
+// arrived, because a trimmed string keeps the original in memory.
+func (s *Store) checkEnvelopeSize(envelope model.MessageEnvelope) error {
+	if len(envelope.EncryptedPayload) > s.maxPayloadBytes {
+		return ErrPayloadTooLarge
+	}
+	if !envelope.Fits() {
+		return ErrFieldTooLong
+	}
+	return nil
 }
 
 // MessagesForRecipient returns the queued envelopes for recipient that auth is
@@ -463,6 +476,9 @@ func (s *Store) AddAck(ack model.AckRecord, nodeID string) error {
 // with nothing but its id. ErrNotOwned when the node holds a tag for the message,
 // or the message itself, and the caller cannot match it.
 func (s *Store) AddAckWithGrant(ack model.AckRecord, nodeID string, grant Grant, auth Auth) error {
+	if !ack.Fits() {
+		return ErrFieldTooLong
+	}
 	ack.ID = strings.TrimSpace(ack.ID)
 	ack.MessageID = strings.TrimSpace(ack.MessageID)
 	ack.Sender = strings.TrimSpace(ack.Sender)
@@ -722,7 +738,7 @@ func (s *Store) ImportSnapshot(payload model.SyncPayload) ImportResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, purge := range payload.Purges {
-		if purge.PurgeHash == "" || !purge.ExpiresAt.After(now) {
+		if purge.PurgeHash == "" || len(purge.PurgeHash) > model.MaxHashBytes || !purge.ExpiresAt.After(now) {
 			result.Rejected++
 			continue
 		}
@@ -790,6 +806,9 @@ func (s *Store) Stats() Stats {
 }
 
 func (s *Store) PurgeOwner(purgeHash string) (int, int) {
+	if len(purgeHash) > model.MaxHashBytes {
+		return 0, 0
+	}
 	purgeHash = strings.TrimSpace(purgeHash)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -918,6 +937,9 @@ func (s *Store) addAckWithinLocked(ack model.AckRecord, now time.Time, capacity 
 }
 
 func (s *Store) importMessageLocked(envelope model.MessageEnvelope, now time.Time) error {
+	if err := s.checkEnvelopeSize(envelope); err != nil {
+		return err
+	}
 	envelope.ID = strings.TrimSpace(envelope.ID)
 	envelope.Sender = strings.TrimSpace(envelope.Sender)
 	envelope.Recipient = strings.TrimSpace(envelope.Recipient)
@@ -925,9 +947,6 @@ func (s *Store) importMessageLocked(envelope model.MessageEnvelope, now time.Tim
 
 	if envelope.ID == "" || envelope.Sender == "" || envelope.Recipient == "" || envelope.EncryptedPayload == "" {
 		return ErrInvalid
-	}
-	if len(envelope.EncryptedPayload) > s.maxPayloadBytes {
-		return ErrPayloadTooLarge
 	}
 	if envelope.CreatedAt.IsZero() {
 		envelope.CreatedAt = now
@@ -965,6 +984,9 @@ func (s *Store) importMessageLocked(envelope model.MessageEnvelope, now time.Tim
 }
 
 func (s *Store) importAckLocked(ack model.AckRecord, now time.Time) error {
+	if !ack.Fits() {
+		return ErrFieldTooLong
+	}
 	ack.ID = strings.TrimSpace(ack.ID)
 	ack.MessageID = strings.TrimSpace(ack.MessageID)
 	ack.Sender = strings.TrimSpace(ack.Sender)
@@ -1169,11 +1191,10 @@ func (s *Store) statsLocked() Stats {
 const MaxAckReasonBytes = 64
 
 func boundedAckReason(reason string) string {
-	reason = strings.TrimSpace(reason)
 	if len(reason) > MaxAckReasonBytes {
 		return ""
 	}
-	return reason
+	return strings.TrimSpace(reason)
 }
 
 func validAckType(ackType model.AckType) bool {

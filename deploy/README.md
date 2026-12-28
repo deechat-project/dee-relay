@@ -167,6 +167,10 @@ does, and `MemorySwapMax=0` because swap would write queued ciphertext to disk �
 durable state by the back door on a relay whose whole claim is that it holds
 none.
 
+Run the script again with every update of the relay, not only when the env file
+changes: it counts the limits compiled into the version it came with, so a new
+version can ask for more memory under the same caps.
+
 The attachment relay is the term that surprises people: `RELAY_MAX_SESSIONS ×
 RELAY_MAX_WINDOW × MAX_CHUNK_BYTES` is 2 GB at the defaults, dwarfing the text
 queues. `node.env.example` ships 16 × 4 × 1 MiB instead. Lower the session and

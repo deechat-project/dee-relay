@@ -198,6 +198,32 @@ number per route family rather than at this one: the binary's limit is derived
 from the caps it will actually enforce and is the tighter of the two. Neither
 layer is meant to be load-bearing alone.
 
+### Field limits
+
+A record that fits in the body limit can still be far larger than the memory
+script counts for it, so every field the relay keeps has a limit of its own.
+Lengths are in bytes, taken before any space around a field is trimmed.
+
+| What is kept | Limit |
+|--------------|-------|
+| one-time prekey (id, key and signature together) | 256 |
+| last-resort prekey (the same three) | 2048 |
+| device key a prekey pool is named after | 384 |
+| owner, grant and purge hashes | 128 each |
+| message sender, message recipient | 256 each |
+| everything in a message beside its payload | 1536, and 8 metadata entries |
+| everything in an ack beside its reason | 1024 |
+| the ids beside an attachment chunk | 1024 |
+
+A request with one field over its limit gets `413 field_too_long` and leaves
+nothing behind. `POST /prekeys` refuses the whole batch, because a client takes
+an accepted batch to mean that every prekey in it is here. The limits are
+constants, about twice what the app sends. The last-resort prekey has more room,
+since a device has one of those and a hundred of the other kind.
+
+`deploy/memory-ceiling.sh` counts the same numbers, and `internal/audit` fails if
+the two differ or if a full store holds more than the script says.
+
 `sizeBytes` on an attachment chunk is likewise not trusted: the cap is measured
 on the payload the relay is about to hold, not on the sender's claim about it.
 
@@ -383,7 +409,8 @@ tags would be its membership roster. That is enforced by
 
 Four routes are ungated on purpose even when enforcing. `POST /presence/revoke`
 and `POST /profile/purge` only ever *remove* data, and both are the last thing a
-circle does on a relay it is leaving. `POST /queue/waiting` and its revoke take a
+circle does on a relay it is leaving. Each leaves a short record behind, which is
+why the hash they take has a limit (*Field limits*, above). `POST /queue/waiting` and its revoke take a
 key an admitted member registered (*Check keys*, above).
 Being ungated is also why neither may be expensive: a purge finds an owner's
 mail and its acks through an index keyed by the tombstone hash, so no caller can

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"deechat/chat-node/internal/model"
 )
 
 var (
@@ -14,6 +16,7 @@ var (
 	ErrInvalid          = errors.New("attachment chunk is invalid")
 	ErrTooLarge         = errors.New("attachment exceeds this relay's size ceiling")
 	ErrTransitExhausted = errors.New("this circle's daily transit ceiling is spent")
+	ErrFieldTooLong     = errors.New("an attachment chunk id is longer than the relay holds")
 	ErrTooManyChunks    = errors.New("attachment is split into more chunks than this relay carries")
 )
 
@@ -239,9 +242,22 @@ func (r *Relay) Push(chunk Chunk) error {
 // for a chunk already in flight or drained, ErrTooManySessions when the
 // concurrent-transfer cap is reached — the box's or the circle's —
 // ErrTooManyChunks when the transfer declares more chunk indices than
-// maxChunksPerTransfer, and ErrTransitExhausted when the circle has spent its
-// rolling daily ceiling.
+// maxChunksPerTransfer, ErrFieldTooLong when the ids beside the payload are over
+// theirs, and ErrTransitExhausted when the circle has spent its rolling daily
+// ceiling.
 func (r *Relay) PushWithGrant(chunk Chunk, grant Grant) error {
+	// The chunk cap has to be measured on the bytes the relay is about to hold,
+	// not on the sender's word for how many there are. SizeBytes is a field in
+	// an untrusted request; checking it alone let a sender declare 8 KiB and
+	// attach 50 MB, which is how the memory ceiling
+	// (sessions x window x maxChunkBytes) stopped being a ceiling. And before
+	// anything is trimmed, because a trimmed string keeps the original in memory.
+	if len(chunk.EncryptedPayload) > r.maxChunkBytes {
+		return ErrInvalid
+	}
+	if len(chunk.ID)+len(chunk.TransferID)+len(chunk.Capability)+len(chunk.Recipient) > model.MaxChunkTextBytes {
+		return ErrFieldTooLong
+	}
 	now := r.now().UTC()
 	chunk.ID = strings.TrimSpace(chunk.ID)
 	chunk.TransferID = strings.TrimSpace(chunk.TransferID)
@@ -254,15 +270,7 @@ func (r *Relay) PushWithGrant(chunk Chunk, grant Grant) error {
 		chunk.SizeBytes <= 0 || chunk.SizeBytes > r.maxChunkBytes {
 		return ErrInvalid
 	}
-	// The chunk cap has to be measured on the bytes the relay is about to hold,
-	// not on the sender's word for how many there are. SizeBytes is a field in
-	// an untrusted request; checking it alone let a sender declare 8 KiB and
-	// attach 50 MB, which is how the memory ceiling
-	// (sessions x window x maxChunkBytes) stopped being a ceiling.
 	payloadBytes := len(chunk.EncryptedPayload)
-	if payloadBytes > r.maxChunkBytes {
-		return ErrInvalid
-	}
 	// Checked before the session map is touched, so an over-sliced transfer never
 	// occupies a session slot and never sizes a bitmap from its own declaration.
 	if chunk.TotalChunks > maxChunksPerTransfer {

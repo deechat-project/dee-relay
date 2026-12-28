@@ -27,20 +27,27 @@ These lines are read by `deploy/verify-artifact.sh`; keep the format
 (`binary-sha256 linux/<arch> <64 hex chars>`).
 
 ```
-release: v0.1.0
-source-commit: the commit the v0.1.0 tag names
-binary-sha256 linux/amd64 1a6bf1b1f9006aa9197caffd83c7cb1e3131a49e3198ef62abcf77be46224132
-binary-sha256 linux/arm64 e813cdc1d6301a85ca6d5cc23cf3bb58a2198061b476f6d5865fe90c31b82964
+release: v0.1.1 (candidate, no tag and nothing published)
+source-commit: the commit the v0.1.1 tag will name
+binary-sha256 linux/amd64 pending
+binary-sha256 linux/arm64 pending
+binary-sha256-candidate linux/amd64 7da2c14b8bded30534d5cae076a93dada7ee0150de139935ebed8f1216a4ac1f
+binary-sha256-candidate linux/arm64 9a5e1bcfdad59c4531520d04c78eec47328578c103ba310d14224eb42e31764c
 image-digest none, no image is published
 ```
 
+The candidates come from the pinned toolchain alone (`deploy/build.sh --verify`).
+The container build has not confirmed them yet. The digests of v0.1.0 are in this
+file at the v0.1.0 tag.
+
 **v0.1.0 is a source release.** No binary and no container image is offered for
 download: build either one from the tag and compare the binary with the lines
-above. An unchanged tree matches, and `verify-artifact.sh` exits 0.
+in that tag. An unchanged tree matches, and `verify-artifact.sh` exits 0.
 
 ### How these digests were confirmed
 
-Two independent build paths produced the same bytes for both architectures:
+For v0.1.0, two independent build paths produced the same bytes for both
+architectures:
 
 - The **pinned toolchain** (go1.26.12, fetched with
   `go install golang.org/dl/go1.26.12`), cross-compiling on macOS with the flags

@@ -2,6 +2,7 @@ package presence
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,5 +201,16 @@ func junk(index int, now time.Time) model.PresenceHeartbeat {
 		OwnerHash: "junk-owner-" + strconv.Itoa(index),
 		GrantHash: "junk-grant-" + strconv.Itoa(index),
 		ExpiresAt: now.Add(5 * time.Minute),
+	}
+}
+
+func TestAnImportedHashIsHeldToTheSameLimit(t *testing.T) {
+	store := NewStore(0, 0, nil)
+	soon := time.Now().UTC().Add(4 * time.Minute)
+	long := strings.Repeat("x", model.MaxHashBytes+1)
+	store.Import([]model.PresenceHeartbeat{{OwnerHash: long, GrantHash: "g", ExpiresAt: soon}, {OwnerHash: "o", GrantHash: long, ExpiresAt: soon}})
+	store.ImportRevocations([]model.PresenceRevocation{{OwnerHash: long, UpdatedAt: soon, ExpiresAt: soon}})
+	if store.Count() != 0 || len(store.Revocations()) != 0 {
+		t.Fatalf("%d records and %d revocations were taken from a peer with a hash over the limit", store.Count(), len(store.Revocations()))
 	}
 }
