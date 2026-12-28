@@ -27,33 +27,28 @@ These lines are read by `deploy/verify-artifact.sh`; keep the format
 (`binary-sha256 linux/<arch> <64 hex chars>`).
 
 ```
-release: v0.1.1 (candidate, no tag and nothing published)
-source-commit: the commit the v0.1.1 tag will name
-binary-sha256 linux/amd64 pending
-binary-sha256 linux/arm64 pending
-binary-sha256-candidate linux/amd64 7da2c14b8bded30534d5cae076a93dada7ee0150de139935ebed8f1216a4ac1f
-binary-sha256-candidate linux/arm64 9a5e1bcfdad59c4531520d04c78eec47328578c103ba310d14224eb42e31764c
+release: v0.1.1
+source-commit: the commit the v0.1.1 tag names
+binary-sha256 linux/amd64 7da2c14b8bded30534d5cae076a93dada7ee0150de139935ebed8f1216a4ac1f
+binary-sha256 linux/arm64 9a5e1bcfdad59c4531520d04c78eec47328578c103ba310d14224eb42e31764c
 image-digest none, no image is published
 ```
 
-The candidates come from the pinned toolchain alone (`deploy/build.sh --verify`).
-The container build has not confirmed them yet. The digests of v0.1.0 are in this
-file at the v0.1.0 tag.
+The digests of v0.1.0 are in this file at the v0.1.0 tag.
 
-**v0.1.0 is a source release.** No binary and no container image is offered for
+**v0.1.1 is a source release.** No binary and no container image is offered for
 download: build either one from the tag and compare the binary with the lines
-in that tag. An unchanged tree matches, and `verify-artifact.sh` exits 0.
+above. An unchanged tree matches, and `verify-artifact.sh` exits 0.
 
 ### How these digests were confirmed
 
-For v0.1.0, two independent build paths produced the same bytes for both
-architectures:
+Two independent build paths produced the same bytes for both architectures:
 
 - The **pinned toolchain** (go1.26.12, fetched with
   `go install golang.org/dl/go1.26.12`), cross-compiling on macOS with the flags
   in `deploy/build.sh`.
 - The **pinned container build**, `deploy/verify-artifact.sh --runtime podman`,
-  on 2026-12-26 (podman 6.2.1 in a Fedora VM on an Intel Mac, arm64 under
+  on 2026-12-28 (podman in a Fedora VM on an Intel Mac, arm64 under
   emulation). Both base pins were current that day.
 
 `internal/audit` asserts the two paths *ask* for the same flags. Only this
@@ -115,7 +110,7 @@ published until it is explained. The tag comes last, so it never has to move.
 
 ### The image digest is not the reproducible one
 
-No image is published for v0.1.0. When one is, `image-digest` will identify the
+No image is published for v0.1.1. When one is, `image-digest` will identify the
 exact image we pushed, for pinning a pull (`podman pull …@sha256:…` in
 `dee-relay-container.service`). The registry verifies it on download, so it is a
 real integrity check.
