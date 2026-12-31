@@ -133,13 +133,15 @@ readonly SESSION_ENTRIES=16384
 # A token, the credential id it belongs to, an expiry, and the second copy of
 # the token that byCredential keeps to age a circle's oldest session out.
 readonly SESSION_BYTES=512
-# One pool per publishing device: up to prekey.MaxPerRecipient one-time prekeys
-# and one reusable last-resort prekey. The last-resort one is allowed far more
-# text, because a device has one of those and not a hundred.
+# A pool is up to prekey.MaxPerRecipient one-time prekeys and one reusable
+# last-resort prekey. The last-resort one is allowed far more text, because a pool
+# has one of those and not a hundred. A device may fill a second pool, for a
+# post-quantum key. That one usually holds a single key, but nothing stops it from
+# being filled, so it counts as much as any other.
 readonly PREKEYS_PER_BUCKET=100
 readonly PREKEY_TEXT=256
 readonly PREKEY_OVERHEAD=256
-readonly LAST_RESORT_TEXT=2048
+readonly LAST_RESORT_TEXT=3072
 readonly DEVICE_KEY_TEXT=384
 # The device key's second copy, the owner's tag, and an entry in three maps.
 readonly POOL_OVERHEAD=2176

@@ -27,22 +27,27 @@ These lines are read by `deploy/verify-artifact.sh`; keep the format
 (`binary-sha256 linux/<arch> <64 hex chars>`).
 
 ```
-release: v0.1.1
-source-commit: the commit the v0.1.1 tag names
-binary-sha256 linux/amd64 7da2c14b8bded30534d5cae076a93dada7ee0150de139935ebed8f1216a4ac1f
-binary-sha256 linux/arm64 9a5e1bcfdad59c4531520d04c78eec47328578c103ba310d14224eb42e31764c
+release: v0.1.2 (candidate, no tag and nothing published)
+source-commit: the commit the v0.1.2 tag will name
+binary-sha256 linux/amd64 pending
+binary-sha256 linux/arm64 pending
+binary-sha256-candidate linux/amd64 16c2db7d3259df23f287cf4abd158b735bb157fe3135eb522ab247ee0aa85efc
+binary-sha256-candidate linux/arm64 7d5ae4f312c8f2ea813198282d5ecd34db82a7f4183be3c198d6d56eb8696dca
 image-digest none, no image is published
 ```
 
-The digests of v0.1.0 are in this file at the v0.1.0 tag.
+The candidates come from the pinned toolchain alone (`deploy/build.sh --verify`).
+The container build has not confirmed them yet. The digests of v0.1.1 and v0.1.0
+are in this file at their own tags.
 
 **v0.1.1 is a source release.** No binary and no container image is offered for
 download: build either one from the tag and compare the binary with the lines
-above. An unchanged tree matches, and `verify-artifact.sh` exits 0.
+in that tag. An unchanged tree matches, and `verify-artifact.sh` exits 0.
 
 ### How these digests were confirmed
 
-Two independent build paths produced the same bytes for both architectures:
+For v0.1.1, two independent build paths produced the same bytes for both
+architectures:
 
 - The **pinned toolchain** (go1.26.12, fetched with
   `go install golang.org/dl/go1.26.12`), cross-compiling on macOS with the flags
@@ -110,7 +115,7 @@ published until it is explained. The tag comes last, so it never has to move.
 
 ### The image digest is not the reproducible one
 
-No image is published for v0.1.1. When one is, `image-digest` will identify the
+No image is published for v0.1.2. When one is, `image-digest` will identify the
 exact image we pushed, for pinning a pull (`podman pull …@sha256:…` in
 `dee-relay-container.service`). The registry verifies it on download, so it is a
 real integrity check.

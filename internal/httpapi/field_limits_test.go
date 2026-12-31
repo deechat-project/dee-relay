@@ -205,6 +205,68 @@ func TestOnePrekeyOverTheLimitRefusesTheWholeBatch(t *testing.T) {
 	}
 }
 
+// The sizes themselves, as numbers and not as the constants: a post-quantum key
+// with its id and signature is 2,250 bytes and has to fit where a reusable key
+// goes, and nowhere else gets more room for it. Such a key has a pool of its own,
+// so whatever happens to it, the pool beside it keeps working.
+func TestAPostQuantumKeyFitsAsAReusablePrekey(t *testing.T) {
+	const device, postQuantum = "device-key", "post-quantum:device-key"
+	server := newTestServer()
+	publish := func(deviceKey string, lastResort map[string]any, entries ...any) int {
+		body := map[string]any{"deviceKey": deviceKey, "entries": append([]any{}, entries...)}
+		if lastResort != nil {
+			body["lastResort"] = lastResort
+		}
+		return postAs(t, server, "/prekeys", body)
+	}
+	ordinaryPoolIsWhole := func() {
+		t.Helper()
+		if held := server.prekeys.Status(poolTag(ownerSecret), device); held != 2 {
+			t.Errorf("the ordinary pool holds %d prekeys, want 2", held)
+		}
+	}
+	if code := publish(device, oneTimeKey("ordinary", 161), oneTimeKey("a", 160), oneTimeKey("b", 160)); code != http.StatusAccepted {
+		t.Fatalf("an ordinary batch was refused with %d", code)
+	}
+
+	// Refused first, so that nothing is there for the refusal to fall back on.
+	if code := publish(postQuantum, oneTimeKey("over", 3073)); code != http.StatusRequestEntityTooLarge {
+		t.Errorf("3073 bytes was answered with %d, want 413", code)
+	}
+	if held, ok := server.prekeys.Claim(poolTag(ownerSecret), postQuantum); ok {
+		t.Errorf("a refused key can be claimed: %q", held.OpkID)
+	}
+	ordinaryPoolIsWhole()
+
+	for _, size := range []int{2250, 3072} {
+		id := fmt.Sprint("size-", size)
+		if code := publish(postQuantum, oneTimeKey(id, size)); code != http.StatusAccepted {
+			t.Errorf("%d bytes was refused with %d", size, code)
+			continue
+		}
+		// Handed out again and again, whole.
+		for i := 0; i < 2; i++ {
+			held, ok := server.prekeys.Claim(poolTag(ownerSecret), postQuantum)
+			if !ok || held.OpkID != id || len(held.OpkID)+len(held.PublicKey)+len(held.Signature) != size {
+				t.Errorf("claim %d of the %d byte key gave %q", i+1, size, held.OpkID)
+			}
+		}
+	}
+	ordinaryPoolIsWhole()
+
+	// The other two limits have not moved.
+	for size, want := range map[int]int{256: http.StatusAccepted, 257: http.StatusRequestEntityTooLarge} {
+		if code := publish("other-device", nil, oneTimeKey("opk", size)); code != want {
+			t.Errorf("a one-time prekey of %d bytes was answered with %d, want %d", size, code, want)
+		}
+	}
+	for size, want := range map[int]int{384: http.StatusAccepted, 385: http.StatusRequestEntityTooLarge} {
+		if code := publish(filler(size), nil, oneTimeKey("opk", 160)); code != want {
+			t.Errorf("a device key of %d bytes was answered with %d, want %d", size, code, want)
+		}
+	}
+}
+
 // What a caller could do before the limits: a few hundred requests, each close to
 // the body limit, and none of them needing more than the route asks for.
 func TestManyOversizeRequestsLeaveNothingInMemory(t *testing.T) {

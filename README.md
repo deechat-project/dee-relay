@@ -105,7 +105,8 @@ Environment variables:
 - `DEE_NODE_PREKEY_CLAIM_BURST` prekey claims allowed back to back, default 32
 - `DEE_NODE_PREKEY_CLAIM_REFILL` time to accrue one claim token, default `1s`
 - `DEE_NODE_MAX_PREKEY_BUCKETS` how many one-time-prekey pools this relay holds
-  at once — one pool per publishing device — default 5000. At the ceiling a
+  at once — one pool per publishing device, and a second one if the device also
+  publishes a post-quantum key — default 5000. At the ceiling a
   publish for a device the relay is not already carrying is refused with
   `429 prekey_store_full` rather than evicting somebody else's pool; the sender
   falls back to the `v2` envelope, exactly as it does against a drained pool.
@@ -207,7 +208,7 @@ Lengths are in bytes, taken before any space around a field is trimmed.
 | What is kept | Limit |
 |--------------|-------|
 | one-time prekey (id, key and signature together) | 256 |
-| last-resort prekey (the same three) | 2048 |
+| last-resort prekey (the same three) | 3072 |
 | device key a prekey pool is named after | 384 |
 | owner, grant and purge hashes | 128 each |
 | message sender, message recipient | 256 each |

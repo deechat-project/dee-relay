@@ -211,8 +211,11 @@ func TestAFullStoreFitsInWhatTheScriptCounts(t *testing.T) {
 				for pool := 0; pool < 50; pool++ {
 					owner, device := text(43, "owner-%d", pool), text(model.MaxDeviceKeyBytes, "device-%d", pool)
 					for round := 0; round < 2; round++ {
+						// Lengths just over a size Go hands out, so that each string takes the
+						// most memory it can for its length.
 						value := model.PrekeyPublish{DeviceKey: device, LastResort: &model.PrekeyEntry{
-							OpkID: text(48, "last-%d-%d", pool, round), PublicKey: text(1900, "pub-%d", pool), Signature: text(100, "sig-%d", pool),
+							OpkID: text(49, "last-%d-%d", pool, round), PublicKey: text(2689, "pub-%d", pool),
+							Signature: text(model.MaxLastResortPrekeyBytes-49-2689, "sig-%d", pool),
 						}}
 						for i := 0; i < prekey.MaxPerRecipient; i++ {
 							value.Entries = append(value.Entries, model.PrekeyEntry{

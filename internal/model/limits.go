@@ -36,8 +36,9 @@ const (
 	// MaxPrekeyBytes bounds the id, key and signature of a one-time prekey.
 	MaxPrekeyBytes = 256
 	// MaxLastResortPrekeyBytes is larger because a device has one of these and
-	// not a hundred, and so it is the one that can afford a post-quantum key.
-	MaxLastResortPrekeyBytes = 2048
+	// not a hundred, and so it is the one that can afford a post-quantum key: the
+	// largest of those is 2,250 bytes with its id and signature.
+	MaxLastResortPrekeyBytes = 3072
 	// MaxDeviceKeyBytes bounds the device a prekey pool is named after.
 	MaxDeviceKeyBytes = 384
 )
