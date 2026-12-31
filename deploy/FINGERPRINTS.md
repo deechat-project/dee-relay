@@ -27,33 +27,28 @@ These lines are read by `deploy/verify-artifact.sh`; keep the format
 (`binary-sha256 linux/<arch> <64 hex chars>`).
 
 ```
-release: v0.1.2 (candidate, no tag and nothing published)
-source-commit: the commit the v0.1.2 tag will name
-binary-sha256 linux/amd64 pending
-binary-sha256 linux/arm64 pending
-binary-sha256-candidate linux/amd64 16c2db7d3259df23f287cf4abd158b735bb157fe3135eb522ab247ee0aa85efc
-binary-sha256-candidate linux/arm64 7d5ae4f312c8f2ea813198282d5ecd34db82a7f4183be3c198d6d56eb8696dca
+release: v0.1.2
+source-commit: the commit the v0.1.2 tag names
+binary-sha256 linux/amd64 16c2db7d3259df23f287cf4abd158b735bb157fe3135eb522ab247ee0aa85efc
+binary-sha256 linux/arm64 7d5ae4f312c8f2ea813198282d5ecd34db82a7f4183be3c198d6d56eb8696dca
 image-digest none, no image is published
 ```
 
-The candidates come from the pinned toolchain alone (`deploy/build.sh --verify`).
-The container build has not confirmed them yet. The digests of v0.1.1 and v0.1.0
-are in this file at their own tags.
+The digests of v0.1.1 and v0.1.0 are in this file at their own tags.
 
-**v0.1.1 is a source release.** No binary and no container image is offered for
+**v0.1.2 is a source release.** No binary and no container image is offered for
 download: build either one from the tag and compare the binary with the lines
-in that tag. An unchanged tree matches, and `verify-artifact.sh` exits 0.
+above. An unchanged tree matches, and `verify-artifact.sh` exits 0.
 
 ### How these digests were confirmed
 
-For v0.1.1, two independent build paths produced the same bytes for both
-architectures:
+Two independent build paths produced the same bytes for both architectures:
 
 - The **pinned toolchain** (go1.26.12, fetched with
   `go install golang.org/dl/go1.26.12`), cross-compiling on macOS with the flags
   in `deploy/build.sh`.
 - The **pinned container build**, `deploy/verify-artifact.sh --runtime podman`,
-  on 2026-12-28 (podman in a Fedora VM on an Intel Mac, arm64 under
+  on 2026-12-31 (podman in a Fedora VM on an Intel Mac, arm64 under
   emulation). Both base pins were current that day.
 
 `internal/audit` asserts the two paths *ask* for the same flags. Only this
